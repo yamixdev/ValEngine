@@ -265,6 +265,7 @@ void App::openBackdrop() {
 void App::startClock() {
     time = previousTime = startTime = infoAt = now();
     previousHand = hand;
+    lastHand = hand == 0 ? 1 : 0;  // A saved loadout can start with the sidearm.
 }
 
 void App::advanceClock() {
