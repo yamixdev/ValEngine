@@ -6,10 +6,14 @@
 #include <cstring>
 #include <imgui_impl_dx11.h>
 
+static std::unique_ptr<GameReader> setupReader(const std::filesystem::path& data, size_t index) {
+    const std::wstring log = L"setup" + std::to_wstring(index + 1) + L".log";
+    return std::make_unique<GameReader>(data, log.c_str());
+}
+
 Setup::Setup(const std::filesystem::path& data) : data_(data) {
     const auto add = [&](const char* name, std::vector<std::string> args, int parts = 1) {
-        const std::wstring log = L"setup" + std::to_wstring(jobs.size() + 1) + L".log";
-        jobs.push_back({name, "", std::move(args), parts, 0, Waiting, std::make_unique<GameReader>(data, log.c_str())});
+        jobs.push_back({name, "", std::move(args), parts, 0, Waiting, setupReader(data, jobs.size())});
     };
     const auto file = [&](const char* name) { return textOf(data / name); };
     if (!App::isCurrent(data / "Game.hud", HudArt::kVersion)) add("Interface", {"hud", file("Game.hud")});
@@ -85,8 +89,17 @@ void Setup::step(double time) {
 
 void Setup::retry() {
     blocked_.reset();
-    for (Job& j : jobs)
-        if (j.state == Failed) j.state = Waiting;
+    size_t index = 0;
+    for (Job& j : jobs) {
+        if (j.state == Failed) {
+            j.state = Waiting;
+            j.now.clear();
+            j.done = 0;
+        }
+        // Even jobs that never started looked for the executable when setup first opened.
+        if (j.state == Waiting && !j.reader->available()) j.reader = setupReader(data_, index);
+        ++index;
+    }
 }
 
 bool Setup::finished() const {
