@@ -112,18 +112,7 @@ std::shared_ptr<KillBanner::Tex> KillBanner::texture(const std::string& name) {
     t.srgb = l.one<int>();
     t.w = l.one<int>();
     t.h = l.one<int>();
-    t.mips.resize(l.count(4));
-    if (t.w <= 0 || t.h <= 0 || t.w > 8192 || t.h > 8192 || t.mips.empty())
-        throw std::runtime_error("bad texture " + name);
-    for (size_t k = 0; k < t.mips.size(); k++) {
-        auto& m = t.mips[k];
-        m.resize(l.count(1));
-        l.copy(m.data(), m.size());
-        const size_t w = size_t(std::max(1, t.w >> k)), h = size_t(std::max(1, t.h >> k)), p = t.format == 61 ? 1 : t.format == 87
-            ? 4 : t.format == 10 ? 8 : 0;
-        if (m.size() < (p ? w * h * p : (w + 3) / 4 * ((h + 3) / 4) * (t.format == 1 || t.format == 4 ? 8 : 16)))
-            throw std::runtime_error("bad texture " + name);
-    }
+    readTextureMips(l, t, 8192);
     auto r = std::make_shared<Tex>();
     r->v = createTextures(d_, ts)[0];
     constexpr std::string_view kPortrait = "Portrait_";

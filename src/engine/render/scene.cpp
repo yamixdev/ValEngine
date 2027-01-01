@@ -108,14 +108,17 @@ bool Scene::init(ID3D11Device* d, MapCpu& m, std::string& error) {
     const auto create = [&](const TextureCpu& t) -> P<ID3D11ShaderResourceView> {
         const DXGI_FORMAT f = t.format == 1 ? (t.srgb ? DXGI_FORMAT_BC1_UNORM_SRGB : DXGI_FORMAT_BC1_UNORM) : t.format == 3
             ? (t.srgb ? DXGI_FORMAT_BC3_UNORM_SRGB : DXGI_FORMAT_BC3_UNORM) : t.format == 4 ? DXGI_FORMAT_BC4_UNORM
-            : t.format == 61 ? DXGI_FORMAT_R8_UNORM : t.format == 87
+            : t.format == 61 ? DXGI_FORMAT_R8_UNORM : t.format == 56 ? DXGI_FORMAT_R16_UNORM
+            : t.format == 10 ? DXGI_FORMAT_R16G16B16A16_FLOAT : t.format == 87
             ? (t.srgb ? DXGI_FORMAT_B8G8R8A8_UNORM_SRGB : DXGI_FORMAT_B8G8R8A8_UNORM) : t.format == 7
             ? (t.srgb ? DXGI_FORMAT_BC7_UNORM_SRGB : DXGI_FORMAT_BC7_UNORM) : DXGI_FORMAT_BC5_UNORM;
+        const UINT point = t.format == 61 ? 1 : t.format == 56 ? 2 : t.format == 87 ? 4 : t.format == 10 ? 8 : 0;
         std::vector<D3D11_SUBRESOURCE_DATA> s;
-        for (size_t k = 0; k < t.mips.size(); k++)
-            s.push_back({t.mips[k].data(), t.format == 61 ? UINT(std::max(1, t.w >> k)) : t.format == 87
-                ? UINT(std::max(1, t.w >> k) * 4) : UINT((std::max(1, t.w >> k) + 3) / 4 * (t.format == 1
-                || t.format == 4 ? 8 : 16)), 0});
+        for (size_t k = 0; k < t.mips.size(); k++) {
+            const UINT width = UINT(std::max(1, t.w >> k));
+            const UINT pitch = point ? width * point : (width + 3) / 4 * (t.format == 1 || t.format == 4 ? 8 : 16);
+            s.push_back({t.mips[k].data(), pitch, 0});
+        }
         const CD3D11_TEXTURE2D_DESC q(f, t.w, t.h, 1, UINT(s.size()), D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
         P<ID3D11Texture2D> x;
         P<ID3D11ShaderResourceView> r;

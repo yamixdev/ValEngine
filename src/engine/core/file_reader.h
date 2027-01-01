@@ -3,6 +3,7 @@
 #include "engine/assets/map_file.h"
 #include "engine/core/bytes.h"
 #include <algorithm>
+#include <bit>
 #include <cstring>
 #include <stdexcept>
 #include <span>
@@ -43,6 +44,25 @@ struct FileReader {
     }
 };
 
+// Match createTextures before indexing a mip, computing a face offset or handing a pointer to D3D.
+inline void readTextureMips(FileReader& l, TextureCpu& t, int maxSide = 16384) {
+    const size_t levels = l.count(4);
+    if (t.w <= 0 || t.h <= 0 || t.w > maxSide || t.h > maxSide || (t.format == 110 && t.w != t.h)
+        || !levels || levels > size_t(std::bit_width(unsigned(std::max(t.w, t.h)))))
+        throw std::runtime_error("invalid texture dimensions or mip count");
+    t.mips.resize(levels);
+    for (size_t k = 0; k < levels; ++k) {
+        const size_t w = size_t(std::max(1, t.w >> k)), h = size_t(std::max(1, t.h >> k));
+        const size_t point = t.format == 61 ? 1 : t.format == 56 ? 2 : t.format == 87 ? 4
+            : t.format == 10 ? 8 : t.format == 110 ? 48 : 0; // cube stores six faces
+        const size_t needed = point ? w * h * point : ((w + 3) / 4) * ((h + 3) / 4) * (t.format == 1 || t.format == 4 ? 8 : 16);
+        const size_t bytes = l.count(1);
+        if (bytes < needed) throw std::runtime_error("truncated texture mip");
+        t.mips[k].resize(bytes);
+        l.copy(t.mips[k].data(), bytes);
+    }
+}
+
 inline void readMaterials(FileReader& l, std::vector<TextureCpu>& ts, std::vector<MaterialCpu>& ms) {
     ts.resize(l.count(20));
     for (auto& t : ts) {
@@ -50,17 +70,7 @@ inline void readMaterials(FileReader& l, std::vector<TextureCpu>& ts, std::vecto
         t.srgb = l.one<int>();
         t.w = l.one<int>();
         t.h = l.one<int>();
-        t.mips.resize(l.count(4));
-        for (size_t k = 0; k < t.mips.size(); k++) {
-            t.mips[k].resize(l.count(1));
-            l.copy(t.mips[k].data(), t.mips[k].size());
-            // 110: cube, six faces
-            const size_t w = size_t(std::max(1, t.w >> k) + 3) / 4, h = size_t(std::max(1, t.h >> k) + 3) / 4,
-                point = t.format == 61 ? 1 : t.format == 87 ? 4 : t.format == 10 ? 8 : t.format == 110 ? 48 : 0;
-            if (t.w <= 0 || t.h <= 0 || t.mips[k].size() < (point ? size_t(std::max(1, t.w >> k)) * size_t(std::max(1, t.h >> k))
-                * point : w * h * (t.format == 1 || t.format == 4 ? 8 : 16)))
-                throw std::runtime_error("invalid texture");
-        }
+        readTextureMips(l, t);
     }
     const int nt = int(ts.size());
     ms.resize(l.count(80));

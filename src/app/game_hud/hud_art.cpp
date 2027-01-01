@@ -129,18 +129,7 @@ std::shared_ptr<const HudPack> HudArt::read(ID3D11Device* d, const std::filesyst
             t.srgb = 0;  // ImGui mixes the colors as they are shown
             t.w = l.one<int>();
             t.h = l.one<int>();
-            if (t.w <= 0 || t.h <= 0 || t.w > 8192 || t.h > 8192) throw std::runtime_error("bad drawing");
-            t.mips.resize(l.count(4));
-            for (size_t k = 0; k < t.mips.size(); k++) {
-                auto& m = t.mips[k];
-                m.resize(l.count(1));
-                l.copy(m.data(), m.size());
-                const size_t w = size_t(std::max(1, t.w >> k)), h = size_t(std::max(1, t.h >> k));
-                if (m.size() < (t.format == 61 ? w * h : t.format == 87 ? w * h * 4
-                    : (w + 3) / 4 * ((h + 3) / 4) * (t.format == 1 || t.format == 4 ? 8 : 16)))
-                    throw std::runtime_error("bad drawing");
-            }
-            if (t.mips.empty()) throw std::runtime_error("bad drawing");
+            readTextureMips(l, t, 8192);
             g.w = float(t.w);
             g.h = float(t.h);
         }

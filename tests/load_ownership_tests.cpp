@@ -13,9 +13,35 @@ namespace {
         std::printf("%s %s\n", pass ? "ok  " : "FAIL", name);
         failures += !pass;
     }
+
+    bool acceptsTexture(int format, int w, int h, std::initializer_list<int> sizes) {
+        FileReader l;
+        const auto integer = [&](int n) {
+            const char* data = reinterpret_cast<const char*>(&n);
+            l.b.insert(l.b.end(), data, data + sizeof n);
+        };
+        integer(int(sizes.size()));
+        for (int n : sizes) {
+            integer(n);
+            l.b.insert(l.b.end(), size_t(n), char(1));
+        }
+        TextureCpu t{format, 0, w, h, {}};
+        try { readTextureMips(l, t); }
+        catch (const std::runtime_error&) { return false; }
+        return t.mips.size() == sizes.size() && l.p == l.b.size();
+    }
 }
 
 int main() {
+    check("R8 gradient requires a base level", !acceptsTexture(61, 2, 1, {}));
+    check("mip count bounded by dimensions", acceptsTexture(61, 2, 1, {2, 1}) && !acceptsTexture(61, 2, 1, {2, 1, 1}));
+    check("R16 input cannot use the smaller BC5 block size",
+        acceptsTexture(56, 4, 4, {32}) && !acceptsTexture(56, 4, 4, {16}));
+    check("RGBA16F requires eight bytes per pixel", !acceptsTexture(10, 4, 4, {16}) && acceptsTexture(10, 4, 4, {128}));
+    check("cube mips contain six square faces", acceptsTexture(110, 2, 2, {192, 48})
+        && !acceptsTexture(110, 2, 2, {192, 47}) && !acceptsTexture(110, 2, 1, {96}));
+    check("BC1 lower mips retain a full block", acceptsTexture(1, 4, 4, {8, 8, 8}) && !acceptsTexture(1, 4, 4, {8, 4}));
+
     // 22 isolated triangles need 66 slots. A fixed bit_ceil(2 * 22 + 16)
     // table has only 64, so probing for the 65th corner used to hang.
     World isolated;
