@@ -27,6 +27,11 @@ struct Sound::Data {
         double born = 0, left = 0;  // when it is first heard, and when it was told to stop
         float comes = 0, goes = 0;  // seconds of each
         bool stays() const { return vanishes == 1 && left == 0; }
+        bool finished() const {
+            XAUDIO2_VOICE_STATE state{};
+            v->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+            return !state.BuffersQueued;
+        }
         // The curves of Wwise for each one.
         float volume(double t) const {
             const float in = comes > 0 ? float(std::clamp((t - born) / comes, 0., 1.)) : 1, out = left > 0 ? float(std::clamp((t - left) / goes, 0., 1.)) : 0;
@@ -93,7 +98,7 @@ Sound::~Sound() { d_->shutdown(); }
 bool Sound::init(std::string& error, AudioOutput output) {
     if (d_->output) return true;
     d_->resetMix();
-    d_->voices.reserve(160);
+    d_->voices.reserve(audio_detail::kMaxVoices);
     d_->kind = output;
     const auto fail = [&]() { error = "no sound output available"; d_->shutdown(); return false; };
     d_->with = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -323,12 +328,8 @@ bool Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
         o->SetFrequencyRatio(ratio);
     }
     if (FAILED(o->Start())) { o->DestroyVoice(); return false; }
-    if (d_->voices.size() >= 160) {
-        // Evict only after preparing a new source. Return explicit success
-        // because the list size stays the same when replacing one.
-        d_->voices.front().v->DestroyVoice();
-        d_->voices.erase(d_->voices.begin());
-    }
+    audio_detail::makeRoom(d_->voices, [](const Data::Voice& voice) { return voice.finished(); },
+        [](Data::Voice& voice) { voice.v->DestroyVoice(); });
     Data::Voice fresh{o, owner};
     fresh.ratio = ratio;
     fresh.born = now() + std::max(0.f, v.lag + lag);
@@ -398,9 +399,7 @@ void Sound::update(const AudioMix& mix) {
                 return true;
             }
         }
-        XAUDIO2_VOICE_STATE s;
-        v.v->GetState(&s, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-        if (s.BuffersQueued) return false;
+        if (!v.finished()) return false;
         v.v->DestroyVoice();
         return true;
     });

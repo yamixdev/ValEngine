@@ -11,6 +11,22 @@
 #define CHECK(x) do { if (!(x)) { std::cerr << "line " << __LINE__ << ": " << #x << '\n'; return 1; } } while (false)
 
 int main() {
+    {
+        std::vector<int> active, removed;
+        const auto destroy = [&](int id) { removed.push_back(id); };
+        for (int id = 0; id < 160; ++id) active.push_back(id);
+        audio_detail::makeRoom(active, [](int id) { return id == 72 || id == 159; }, destroy);
+        CHECK(active.size() == 158 && active.front() == 0 && active.back() == 158);
+        CHECK(removed.size() == 2 && removed[0] == 72 && removed[1] == 159);
+        active.push_back(160);
+        audio_detail::makeRoom(active, [](int) { return true; }, destroy);
+        CHECK(active.size() == 159 && removed.size() == 2);
+        active.push_back(161);
+        audio_detail::makeRoom(active, [](int) { return false; }, destroy);
+        active.push_back(162);
+        CHECK(removed.size() == 3 && removed.back() == 0);
+        CHECK(active.size() == 160 && active.front() == 1 && active.back() == 162);
+    }
     for (int i = 0; i <= 100; ++i) {
         const float v = float(i) / 100;
         CHECK(sliderGain(v) <= v);

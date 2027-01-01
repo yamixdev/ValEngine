@@ -13,6 +13,26 @@ struct Variation {
     std::vector<short> pcm;
 };
 
+namespace audio_detail {
+inline constexpr size_t kMaxVoices = 160;
+
+// Playback can finish between game frames. At capacity reclaim those slots
+// before cutting an audible source. Preserve FIFO order for live voices.
+template<class Voices, class Finished, class Destroy>
+void makeRoom(Voices& voices, Finished finished, Destroy destroy) {
+    if (voices.size() < kMaxVoices) return;
+    std::erase_if(voices, [&](auto& voice) {
+        if (!finished(voice)) return false;
+        destroy(voice);
+        return true;
+    });
+    if (voices.size() >= kMaxVoices) {
+        destroy(voices.front());
+        voices.erase(voices.begin());
+    }
+}
+}
+
 // XAudio2 counts frames, not interleaved samples. A nonzero PlayBegin
 // requires an explicit PlayLength. Seamless loops resume in the current lap.
 struct PlaybackRegion { uint32_t first = 0, length = 0; };
@@ -91,7 +111,7 @@ struct SoundEvent {
                 // The runtime has a global cap of 160 live source voices.
                 const double next = delay + v.recovery;
                 begin = std::min(begin, next);
-                copies = std::min(160., std::ceil(duration / v.recovery) + (delay > 0 && slow < 1 ? 1 : 0));
+                copies = std::min(double(audio_detail::kMaxVoices), std::ceil(duration / v.recovery) + (delay > 0 && slow < 1 ? 1 : 0));
                 if (v.times > 0) {
                     copies = std::min(copies, double(v.times));
                     end = std::max(end, delay + double(v.recovery) * (v.times - 1) + duration);
