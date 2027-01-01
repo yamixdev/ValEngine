@@ -2,6 +2,7 @@
 // the game. Only rules and collision: whoever draws and plays reads the places and the news.
 #pragma once
 #include "engine/assets/map_file.h"
+#include <utility>
 #include <vector>
 
 class MapParts {
