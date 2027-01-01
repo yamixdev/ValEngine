@@ -11,13 +11,14 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 struct Program {
     HWND window = nullptr;
     Renderer renderer;
-    std::shared_ptr<const HudPack> hud;  // the drawings of the interface
+    std::shared_ptr<HudPack> hud;  // owns fonts and cues; destroyed after menuSound
     std::unique_ptr<GameReader> extractor;
     std::unique_ptr<Refresher> refresher;
     std::unique_ptr<update::Updater> updater;  // null: not installed, as in the folder of the project
@@ -34,7 +35,7 @@ struct Program {
     std::wstring map;  // the one chosen in the main menu
     bool defense = false;  // and the side of its drills
     // The sounds of the menus: the click that opens a place is heard to its end while the place opens.
-    std::vector<SoundEvent> menuSounds;
+    std::span<SoundEvent> menuSounds;
     Sound menuSound;
     std::optional<Next> next;  // where to go after this place; none: the program ends
 };

@@ -248,7 +248,7 @@ void App::loadHud() {
     gameHud.art.use(program.hud);
     countdown.load(gameHud.art.sounds[HudArt::CountdownSound]);
     if (std::string e; program.menuSounds.empty() && program.menuSound.init(e, AudioOutput::Menu))
-        program.menuSounds.assign(gameHud.art.sounds.begin() + HudArt::MenuHover, gameHud.art.sounds.end());
+        program.menuSounds = program.hud->menuCues();
 }
 
 // Agents come one by one, from the first extraction and from the disk.

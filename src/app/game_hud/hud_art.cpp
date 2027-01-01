@@ -110,7 +110,7 @@ ImU32 HudColor::packed() const {
     return IM_COL32(c(curve(std::max(r, 0.f))), c(curve(std::max(g, 0.f))), c(curve(std::max(b, 0.f))), c(a));
 }
 
-std::shared_ptr<const HudPack> HudArt::read(ID3D11Device* d, const std::filesystem::path& file, std::string& error) {
+std::shared_ptr<HudPack> HudArt::read(ID3D11Device* d, const std::filesystem::path& file, std::string& error) {
     try {
         FileReader l;
         if (!readWhole(file, l.b)) throw std::runtime_error("no file");
@@ -149,8 +149,8 @@ std::shared_ptr<const HudPack> HudArt::read(ID3D11Device* d, const std::filesyst
         }
         if (std::any_of(pack->fonts.begin(), pack->fonts.end(), [](const auto& f) { return f.empty(); })) throw std::runtime_error("missing font");
 
-        pack->sounds = readEvents(l);
-        if (pack->sounds.size() != kSounds) throw std::runtime_error("missing sound");
+        if (l.count(8) != kSounds) throw std::runtime_error("missing sound");
+        for (auto& cue : pack->sounds) cue = readEvent(l);
 
         P<ID3DBlob> code, why;
         if (FAILED(compileShader(kFx, std::strlen(kFx), "main", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, &code, &why)))
@@ -172,10 +172,10 @@ std::shared_ptr<const HudPack> HudArt::read(ID3D11Device* d, const std::filesyst
     }
 }
 
-void HudArt::use(std::shared_ptr<const HudPack> pack) {
+void HudArt::use(std::shared_ptr<HudPack> pack) {
+    sounds = pack->gameCues();
     pack_ = std::move(pack);
     heights_ = pack_->heights;
-    sounds = pack_->sounds;
     ImFontConfig own;
     own.FontDataOwnedByAtlas = false;  // the pack keeps it
     using Fallback = hud::FallbackStyle;

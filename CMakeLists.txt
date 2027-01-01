@@ -191,7 +191,7 @@ endforeach()
 set_tests_properties(load_ownership PROPERTIES TIMEOUT 30)
 target_link_libraries(audio_mix_tests PRIVATE val_engine)
 # CPU-only glyph baking against real Windows fallback faces; no game data or window.
-add_executable(hud_font_tests tests/hud_font_tests.cpp src/app/hud_style.cpp)
+add_executable(hud_font_tests tests/hud_font_tests.cpp src/app/hud_style.cpp src/app/game_hud/hud_art.cpp)
 target_link_libraries(hud_font_tests PRIVATE val_engine imgui)
 add_test(NAME hud_font COMMAND hud_font_tests)
 set_tests_properties(hud_font PROPERTIES TIMEOUT 60)

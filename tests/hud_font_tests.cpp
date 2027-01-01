@@ -2,6 +2,7 @@
 // D3D device, game assets or renderer. Dynamic texture baking is enabled just
 // like the DX11 backend, but no GPU texture is created.
 #include "app/hud_style.h"
+#include "app/game_hud/hud_art.h"
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -111,7 +112,36 @@ static void exercise() {
         }
     }
 
+    HudArt art;
+    if (native) {
+        // Use a system face as synthetic pack data. Do not retain any pointer
+        // to an atlas source across AddFont calls, which can move the sources.
+        auto pack = std::make_shared<HudPack>();
+        const auto* base = native->Sources[0];
+        const char* bytes = static_cast<const char*>(base->FontData);
+        for (auto& face : pack->fonts) face.assign(bytes, bytes + base->FontDataSize);
+        pack->heights.fill(1.2f);
+        const auto menu = pack->menuCues();
+        check("menu cues are a disjoint view of the pack", menu.data() == &pack->sounds[HudArt::MenuHover]
+            && menu.size() + pack->gameCues().size() == HudArt::kSounds);
+        const auto sample = [](SoundEvent& e) {
+            auto& v = e.voices.emplace_back().variations.emplace_back();
+            v.pcm = {100, 200};
+            return v.pcm.data();
+        };
+        const short* tick = sample(pack->sounds[HudArt::ChatTick]);
+        const short* click = sample(pack->sounds[HudArt::MenuClick]);
+        const auto* font = pack->fonts[HudArt::Title].data();
+        art.use(std::move(pack));
+        check("HUD and menu keep original PCM addresses after ownership transfer",
+            art.sounds[HudArt::ChatTick].voices[0].variations[0].pcm.data() == tick
+            && menu[HudArt::MenuClick - HudArt::MenuHover].voices[0].variations[0].pcm.data() == click
+            && tick[1] == 200 && click[1] == 200);
+        const auto* title = art.font(HudArt::Title)->Sources[0];
+        check("atlas borrows the exact title source", title->FontData == font && !title->FontDataOwnedByAtlas);
+    }
     ImGui::NewFrame();
+    if (art.ready()) check("borrowed title still bakes after ownership transfer", cyrillic(art.font(HudArt::Title), 32));
     if (startupFaces >= 1) check("early startup font bakes Cyrillic glyphs", cyrillic(atlas->Fonts[0], 16));
     if (startupFaces == 2) check("Impact face bakes Cyrillic glyphs", cyrillic(atlas->Fonts[1], 32));
     for (ImFont* face : synthetic) {

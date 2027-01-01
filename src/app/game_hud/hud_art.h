@@ -8,6 +8,7 @@
 #include <imgui.h>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -30,8 +31,8 @@ class HudArt {
 public:
     static constexpr const char* kVersion = "TRUl";
     enum Face { Regular, Medium, Bold, Light, Title, kFaces };
-    static std::shared_ptr<const HudPack> read(ID3D11Device* d, const std::filesystem::path& file, std::string& error);  // null: it cannot
-    void use(std::shared_ptr<const HudPack> pack);  // once, with ImGui open
+    static std::shared_ptr<HudPack> read(ID3D11Device* d, const std::filesystem::path& file, std::string& error);  // null: it cannot
+    void use(std::shared_ptr<HudPack> pack);  // once, with ImGui open
     bool ready() const { return pack_ != nullptr; }
     const HudImage* find(const std::string& name) const;
 
@@ -89,7 +90,7 @@ public:
     enum Sounds { CountdownSound, RoundWon, RoundLost, ChatTick, MenuHover, MenuClick, SubtabHover, GunHover, GunSelect,
         SkinEquip, AgentHover, AgentChoose, ShopOpen, ShopClose, ShopHover, ShopBuy, ListOpen, PanelOpen, PanelClose, SkinTurned, MapEntered,
         kSounds, Silent = kSounds };
-    std::vector<SoundEvent> sounds;
+    std::span<SoundEvent> sounds;  // non-menu cues; pack_ owns the backing PCM
 
 private:
     ImVec2 middleOf(Face face, float points, const std::string& text, float spacing) const;  // of what is seen of the letters
@@ -114,7 +115,11 @@ struct HudPack {
     std::map<std::string, HudImage> images;
     std::array<std::vector<char>, HudArt::kFaces> fonts;
     std::array<float, HudArt::kFaces> heights{};
-    std::vector<SoundEvent> sounds;
+    // Both engines borrow disjoint ranges. Addresses stay stable even while
+    // an App (and its ImGui context) is replaced during a map transition.
+    std::array<SoundEvent, HudArt::kSounds> sounds;
+    std::span<SoundEvent> gameCues() { return std::span(sounds).first(HudArt::MenuHover); }
+    std::span<SoundEvent> menuCues() { return std::span(sounds).subspan(HudArt::MenuHover); }
     P<ID3D11PixelShader> shader;
     P<ID3D11Buffer> constants;
     P<ID3D11SamplerState> repeats;
