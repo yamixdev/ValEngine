@@ -287,12 +287,12 @@ void App::writeFrameTimings(std::ostream& out) {
         stage("present_cpu", &FrameTiming::presentMs);
         stage("limiter", &FrameTiming::limiterMs);
         GpuTotals gpu;
-        std::vector<double> valid;
+        std::vector<double> gpuDurations;
         for (const auto& s : testGpu) if (!warmed || s.warmed) {
             gpu.add(s);
-            if (s.status == GpuStatus::Valid && s.ms) valid.push_back(*s.ms);
+            if (s.status == GpuStatus::Valid && s.ms) gpuDurations.push_back(*s.ms);
         }
-        appendDistribution(out, prefix + "gpu_", distribution(std::move(valid)));
+        appendDistribution(out, prefix + "gpu_", distribution(std::move(gpuDurations)));
         for (size_t i = 0; i < size_t(GpuStatus::Count); ++i)
             out << ' ' << prefix << "gpu_" << gpuStatusName(GpuStatus(i)) << ' ' << gpu.counts[i];
     }
