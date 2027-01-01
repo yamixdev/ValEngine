@@ -18,4 +18,4 @@ VE_TEXT("Select a drill above.", "Выберите тренировку выше
 VE_TEXT("START DRILL", "НАЧАТЬ ТРЕНИРОВКУ")
 VE_TEXT("MAPS", "КАРТЫ")
 VE_TEXT("MODES", "РЕЖИМЫ")
-VE_TEXT("LEAVE MATCH", "ПОКИНУТЬ МАТЧ")
+VE_TEXT("LEAVE MATCH", "ВЫЙТИ ИЗ МАТЧА")

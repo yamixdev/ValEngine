@@ -20,6 +20,9 @@ int main() {
         loc::apply(P::Russian, systemRussian);
         CHECK(loc::russian() && loc::tr("Language") == "Язык"sv);
     }
+    CHECK(loc::tr("LEAVE MATCH") == "ВЫЙТИ ИЗ МАТЧА"sv);
+    CHECK(loc::tr("QUIT GAME") == "ВЫЙТИ ИЗ ИГРЫ"sv);
+    CHECK(loc::tr("GETTING THE GAME READY") != "GETTING THE GAME READY"sv);
     CHECK(loc::tr(nullptr) == nullptr);
     CHECK(loc::diagnostic("missing animation Проверь меня").ends_with("Проверь меня"));
     CHECK(loc::diagnostic("bad file Ёж.txt").ends_with("Ёж.txt"));
