@@ -1,0 +1,77 @@
+name: C++ safety
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  asan:
+    name: MSVC AddressSanitizer
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v7
+      - name: Instrument a separate x64 build and run CTest
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 || exit /b 1
+          where clang_rt.asan_dynamic-x86_64.dll || exit /b 1
+          cmake -S . -B build-asan -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=cl "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=/O1 /Zi /DNDEBUG /fsanitize=address" "-DCMAKE_EXE_LINKER_FLAGS_RELWITHDEBINFO=/DEBUG /INCREMENTAL:NO" || exit /b 1
+          cmake --build build-asan --parallel 4 || exit /b 1
+          ctest --test-dir build-asan --output-on-failure --no-tests=error --timeout 180
+
+  thread-safety:
+    name: Clang Thread Safety Analysis
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check shader and banner cache access with the Windows SDK
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 || exit /b 1
+          clang-cl /std:c++20 /EHsc /Zs /Isrc /DNOMINMAX /DWIN32_LEAN_AND_MEAN /DUNICODE /D_UNICODE -Werror=unknown-warning-option -Wthread-safety -Werror=thread-safety -Werror=ignored-attributes src/engine/render/shader.cpp src/game/ui/kill_banner.cpp
+
+  tsan:
+    name: Linux ThreadSanitizer
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Exercise background jobs, collision preparation and navigation
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: |
+          clang++-22 --version
+          flags=(-std=c++20 -Isrc -g -O1 -fno-omit-frame-pointer -pthread -fsanitize=thread)
+          clang++-22 "${flags[@]}" tests/skin_collection_tests.cpp -o skin_collection
+          clang++-22 "${flags[@]}" tests/load_ownership_tests.cpp src/engine/physics/collision.cpp src/game/maps/{ways,map_parts}.cpp -o load_ownership
+          timeout 60s ./skin_collection
+          timeout 60s ./load_ownership
+
+  lifetime:
+    name: Clang Lifetime Safety
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Clang 23 from LLVM
+        run: |
+          curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key -o /tmp/llvm.asc
+          sudo install -m 644 /tmp/llvm.asc /usr/share/keyrings/llvm.asc
+          echo 'deb [signed-by=/usr/share/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-23 main' | sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-23
+      - name: Check borrowed data, caches and CPU paths
+        run: |
+          clang++-23 --version
+          clang++-23 -std=c++20 -Isrc -pthread -fsyntax-only -Werror=unknown-warning-option \
+            -Werror=lifetime-safety -Werror=dangling -Werror=return-stack-address \
+            src/engine/physics/collision.cpp src/game/maps/{ways,map_parts}.cpp \
+            src/engine/assets/puddles.cpp src/engine/render/occlusion.cpp \
+            tests/{skin_collection,load_ownership,frame_timing,key_poll,scene_cache,viewmodel_scratch}_tests.cpp
