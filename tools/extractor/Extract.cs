@@ -21,7 +21,7 @@ static class Extract {
     static string Destination(string cache, string folder, string where, string path) => Path.Combine(cache, folder,
         path[(path.IndexOf(where, StringComparison.OrdinalIgnoreCase) + where.Length)..]);
 
-    public static int Everything(DefaultFileProvider p, string cache, string? filter) {
+    public static int Everything(DefaultFileProvider p, string cache, string? filter, bool background) {
         cache = Path.GetFullPath(cache);
         Directory.CreateDirectory(Path.Combine(cache, "skins"));
         var tasks = new List<string>();
@@ -65,13 +65,10 @@ static class Extract {
         var start = doneCount;
         var gate = new object();
         Console.WriteLine($"PROGRESS {doneCount} {total} 0 -1");
-        // Use full available cores (up to 12) for fast extraction; override via VAL_WORKERS.
-        var n = int.TryParse(Environment.GetEnvironmentVariable("VAL_WORKERS"), out var customN) && customN > 0
-            ? Math.Clamp(customN, 1, 16)
-            : Math.Clamp(Environment.ProcessorCount - 1, 2, 12);
-        var lowPrio = Environment.GetEnvironmentVariable("VAL_LOW_PRIORITY") == "1";
+        var n = WorkerBudget.Count(Environment.ProcessorCount, tasks.Count, background, Environment.GetEnvironmentVariable("VAL_WORKERS"));
+        var lowPrio = background || Environment.GetEnvironmentVariable("VAL_LOW_PRIORITY") == "1";
         var children = new List<Process>();
-        for (var i = 0; i < n && tasks.Count > 0; i++) {
+        for (var i = 0; i < n; i++) {
             var s = new ProcessStartInfo(Environment.ProcessPath!) { RedirectStandardOutput = true, UseShellExecute = false,
                 CreateNoWindow = true };
             if (Path.GetFileNameWithoutExtension(Environment.ProcessPath) == "dotnet")
@@ -116,6 +113,7 @@ static class Extract {
                 Environment.Exit(0);
             }) { IsBackground = true }.Start();
         } catch (ArgumentException) { return 0; }
+        using var chunks = new Chunks.Writer();
         var outside = Console.Out;
         Console.SetOut(TextWriter.Null);
         var k = 0;
@@ -132,7 +130,7 @@ static class Extract {
                         Versions.Done(a);
                     } else if (c[0] == "skin") {
                         var a = Path.Combine(cache, "skins", c[2][(c[2].LastIndexOf('/') + 1)..] + ".weapon");
-                        foreach (var q in Weapon.ConvertSkin(p, a, c[2], c[3])) Chunks.Split(q, cache);
+                        foreach (var q in Weapon.ConvertSkin(p, a, c[2], c[3])) chunks.Split(q, cache);
                         Versions.Done(a);
                     } else Store(p, cache, c[1], c[2], int.Parse(c[3]));
                     outside.WriteLine("DONE\t" + name);

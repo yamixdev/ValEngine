@@ -19,7 +19,7 @@ struct Settings {
     float resolutionWidth = 0, resolutionHeight = 0;  // stretched to the window; 0: the one of the monitor
     float trueStretch = 0;  // the world is stretched too, and not only the interface
     float renderScale = 100;  // of the world, in %
-    float vsync = 0;  // 1: lock presentation to monitor refresh rate (eliminates tearing)
+    float vsync = 0;  // 1: synchronize presentation with the monitor
     float showHud = 1;  // off: only the crosshair and the kill banner stay
     float showChat = 1;  // off: no message comes up; its key still opens the chat, also without the HUD
     float showInfo = 1, volume = 0.5f;

@@ -2,6 +2,7 @@
 #include "game/settings/settings.h"
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 static int failures = 0;
 
 static void verifies(const char* n, bool ok) {
@@ -73,6 +74,10 @@ int main() {
     verifies("hold", g.step(true, false) && !g.step(false, false));
 
     Settings x, y;
+    verifies("VSync defaults to off", x.vsync == 0 && y.vsync == 0);
+    x.vsync = 1;
+    x.gameFps = 120;
+    x.menuFps = 30;
     x.sens = .314f;
     x.adsSens = 1.2f;
     x.toggleCrouch = 1;
@@ -82,8 +87,12 @@ int main() {
     x.currentCrosshair = 1;
     const char* file = "crosshair_tests.ini";
     verifies("saves and reads the settings", saveSettings(x, file) && loadSettings(y, file) && nearby(y.sens, .314f)
+        && y.vsync == 1 && y.gameFps == 120 && y.menuFps == 30
         && nearby(y.adsSens, 1.2f) && y.toggleCrouch == 1 && y.keys.t == q.t && y.crosshairs.size() == 2
         && y.crosshair().name == "Pro 1" && writeCode(y.crosshair()) == before);
+    { std::ofstream legacy(file); legacy << "menu_fps=45\n"; }
+    Settings oldSettings;
+    verifies("old settings keep VSync off", loadSettings(oldSettings, file) && oldSettings.vsync == 0 && oldSettings.menuFps == 45);
     std::remove(file);
     std::printf("%d failure(s)\n", failures);
     return failures != 0;

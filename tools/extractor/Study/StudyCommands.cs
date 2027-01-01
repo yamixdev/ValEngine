@@ -544,7 +544,8 @@ static class StudyCommands {
                 Console.WriteLine(
                     $"{a}: {p.Files.Values.Where(f => f.Path.Contains(a, StringComparison.OrdinalIgnoreCase)).Sum(f => f.Size) / 1e9:0.00} GB");
         if (args[0] == "split") {
-            foreach (var a in args.Skip(2)) Chunks.Split(a, args[1]);
+            using var chunks = new Chunks.Writer();
+            foreach (var a in args.Skip(2)) chunks.Split(a, args[1]);
             return 0;
         }
         if (args[0] == "looks") {

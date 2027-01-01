@@ -7,13 +7,14 @@ static class Refresh {
         data = Path.GetFullPath(data);
         // two processors, whatever each reading would take: the person is playing
         try { System.Diagnostics.Process.GetCurrentProcess().ProcessorAffinity = Environment.ProcessorCount > 2 ? 3 << Environment.ProcessorCount - 2 : 1; } catch (Exception) {}
+        using var chunks = new Chunks.Writer();
         var failed = 0;
         foreach (var name in names)
             for (var turn = 0; ; turn++)
                 try {
                     var file = Path.Combine(data, name.Replace('/', Path.DirectorySeparatorChar));
                     Console.WriteLine($"REFRESHING\t{name}");
-                    if (One(p, data, file, name) != 0) throw new InvalidDataException("part of it could not be read");
+                    if (One(p, data, file, name, chunks) != 0) throw new InvalidDataException("part of it could not be read");
                     Versions.Done(file);
                     Console.WriteLine($"REFRESHED\t{name}");
                     break;
@@ -27,7 +28,7 @@ static class Refresh {
         return failed > 0 ? 1 : 0;
     }
 
-    static int One(DefaultFileProvider p, string data, string file, string name) {
+    static int One(DefaultFileProvider p, string data, string file, string name, Chunks.Writer chunks) {
         var stem = Path.GetFileNameWithoutExtension(file);
         switch (name) {
             case "Game.hud": return Hud.Read(p, file);
@@ -51,7 +52,7 @@ static class Refresh {
                 var l = Directory.GetFiles(data, "*.skins").SelectMany(File.ReadAllLines).Select(x => x.Split('\t'))
                     .FirstOrDefault(x => x.Length == 3 && x[1].EndsWith("/" + stem)) ?? throw new InvalidDataException("this skin is in no list");
                 var wasSplit = Chunks.IsSplit(file);
-                foreach (var q in Weapon.ConvertSkin(p, file, l[1], l[2])) if (wasSplit) Chunks.Split(q, data);
+                foreach (var q in Weapon.ConvertSkin(p, file, l[1], l[2])) if (wasSplit) chunks.Split(q, data);
                 return 0;
         }
         if (name.EndsWith(".weapon")) {

@@ -141,7 +141,7 @@ void App::collectionReading(ImVec2 at, float wide) {
     } else {
         if (kit.button("READ ALL SKINS", at, size) || std::exchange(test.download, false)) {
             extraction = {};
-            extracting = extractor.init({"all", textOf(dataFolder)}) ? 0 : 2;
+            extracting = extractor.init({"all", textOf(dataFolder), "--background"}) ? 0 : 2;
         }
         at.y += size.y + 10;
         if (kit.button("DELETE SKINS READ", at, size, MenuKit::Look::Plain, !request.reading)) kit.ask("delete skins");

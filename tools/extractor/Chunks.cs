@@ -48,68 +48,75 @@ static class Chunks {
                 try { File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) {}
     }
 
-    [ThreadStatic] static IntPtr cachedCompressor;
-    [ThreadStatic] static byte[]? cachedLeftover;
+    // One writer per sequential worker, keeping the compressor and scratch buffer until that worker finishes.
+    public sealed class Writer : IDisposable {
+        IntPtr compressor;
+        byte[]? leftover;
+        bool disposed;
 
-    static bool GetCompressor(out IntPtr h, out byte[] leftover) {
-        if (cachedCompressor == IntPtr.Zero) {
-            if (!CreateCompressor(Type, 0, out cachedCompressor)) {
-                h = IntPtr.Zero;
-                leftover = [];
-                return false;
-            }
+        public void Dispose() {
+            if (disposed) return;
+            disposed = true;
+            if (compressor != IntPtr.Zero) CloseCompressor(compressor);
+            compressor = IntPtr.Zero;
+            leftover = null;
         }
-        cachedLeftover ??= new byte[Largest + 65536];
-        h = cachedCompressor;
-        leftover = cachedLeftover;
-        return true;
-    }
 
-    public static void Split(string file, string cache) {
-        var b = File.ReadAllBytes(file);
-        if (b.Length < 8 || b.AsSpan(4, 4).SequenceEqual("JUNT"u8)) return;
+        public void Split(string file, string cache) {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            var b = File.ReadAllBytes(file);
+            if (b.Length < 8 || b.AsSpan(4, 4).SequenceEqual("JUNT"u8)) return;
 
-        if (!GetCompressor(out var h, out var leftover)) return;
-        var list = new List<(byte[] Id, int N)>();
-        Span<byte> hashBuf = stackalloc byte[32];
-        for (int ini = 4, i = 4; ini < b.Length; ini = i) {
-            // The cut depends only on the surrounding content, so equal parts in different files land in the same chunks.
-            var end = Math.Min(b.Length, ini + Largest);
-            uint g = 0;
-            for (i = Math.Min(end, ini + Smallest); i < end;) {
-                g = BitOperations.RotateLeft(g, 1) ^ Table[b[i]] ^ (i - 32 >= ini + Smallest ? Table[b[i - 32]] : 0);
-                i++;
-                if ((g & Cut) == 0) break;
+            if (compressor == IntPtr.Zero && !CreateCompressor(Type, 0, out compressor)) {
+                compressor = IntPtr.Zero;
+                return;
             }
-            var p = b.AsSpan(ini, i - ini);
-            SHA256.HashData(p, hashBuf);
-            var id = hashBuf[..16].ToArray();
-            list.Add((id, p.Length));
-            var name = Convert.ToHexStringLower(id);
-            var folder = Path.Combine(cache, "chunks", name[..2]);
-            var target = Path.Combine(folder, name);
-            if (File.Exists(target)) continue;
-            Directory.CreateDirectory(folder);
-            var tmp = $"{target}.{Environment.ProcessId}";
-            using (var f = File.Create(tmp))
-                if (Compress(h, ref p[0], (nuint)p.Length, leftover, (nuint)leftover.Length, out var gave)
-                    && gave < (nuint)p.Length)
-                    f.Write(leftover, 0, (int)gave);
-                else f.Write(p);
-            // another worker stored the same chunk before
-            try { File.Move(tmp, target); } catch (IOException) when (File.Exists(target)) { File.Delete(tmp); }
-        }
-        var isNew = file + ".parcial";
-        using (var w = new BinaryWriter(File.Create(isNew))) {
-            w.Write(b, 0, 4);
-            w.Write("JUNT"u8);
-            w.Write(list.Count);
-            w.Write((long)b.Length);
-            foreach (var (id, n) in list) {
-                w.Write(id);
-                w.Write(n);
+            var scratch = leftover ??= new byte[Largest + 65536];
+            var list = new List<(byte[] Id, int N)>();
+            Span<byte> hashBuf = stackalloc byte[32];
+            for (int ini = 4, i = 4; ini < b.Length; ini = i) {
+                // The cut depends only on the surrounding content, so equal parts in different files land in the same chunks.
+                var end = ini + Math.Min(b.Length - ini, Largest);
+                uint g = 0;
+                for (i = ini + Math.Min(end - ini, Smallest); i < end;) {
+                    g = BitOperations.RotateLeft(g, 1) ^ Table[b[i]] ^ (i - 32 - ini >= Smallest ? Table[b[i - 32]] : 0);
+                    i++;
+                    if ((g & Cut) == 0) break;
+                }
+                var p = b.AsSpan(ini, i - ini);
+                SHA256.HashData(p, hashBuf);
+                var id = hashBuf[..16].ToArray();
+                list.Add((id, p.Length));
+                var name = Convert.ToHexStringLower(id);
+                var folder = Path.Combine(cache, "chunks", name[..2]);
+                var target = Path.Combine(folder, name);
+                if (File.Exists(target)) continue;
+                Directory.CreateDirectory(folder);
+                var tmp = $"{target}.{Guid.NewGuid():N}";
+                try {
+                    using (var f = new FileStream(tmp, FileMode.CreateNew))
+                        if (Compress(compressor, ref p[0], (nuint)p.Length, scratch, (nuint)scratch.Length, out var gave)
+                            && gave < (nuint)p.Length)
+                            f.Write(scratch, 0, (int)gave);
+                        else f.Write(p);
+                    // Another writer may already have stored the same chunk.
+                    try { File.Move(tmp, target); } catch (IOException) when (File.Exists(target)) {}
+                } finally { File.Delete(tmp); }
             }
+            var isNew = $"{file}.{Guid.NewGuid():N}.parcial";
+            try {
+                using (var w = new BinaryWriter(new FileStream(isNew, FileMode.CreateNew))) {
+                    w.Write(b, 0, 4);
+                    w.Write("JUNT"u8);
+                    w.Write(list.Count);
+                    w.Write((long)b.Length);
+                    foreach (var (id, n) in list) {
+                        w.Write(id);
+                        w.Write(n);
+                    }
+                }
+                File.Move(isNew, file, true);
+            } finally { File.Delete(isNew); }
         }
-        File.Move(isNew, file, true);
     }
 }

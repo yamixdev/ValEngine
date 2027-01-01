@@ -35,8 +35,10 @@ try {
     Log.Step("Check the .env file", e.Message);
     return 3;
 }
-if (args[0] == "all")
-    return Extract.Everything(p, args[1], args.ElementAtOrDefault(2));  // all skins at once: all <data folder> [part of the name]
+if (args[0] == "all") {
+    var background = args.ElementAtOrDefault(2) == "--background";
+    return Extract.Everything(p, args[1], args.ElementAtOrDefault(background ? 3 : 2), background);
+}
 if (args[0] == "worker") return Extract.Worker(p, args[1], int.Parse(args[2]), int.Parse(args[3]), int.Parse(args[4]));
 if (args[0] == "setup") {
     var folder = Directory.CreateDirectory(args[1]).FullName;

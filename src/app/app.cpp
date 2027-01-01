@@ -276,7 +276,8 @@ void App::beginInterface() {
 }
 
 bool App::frame() {
-    if (settings.vsync <= 0) limiter.waitFor(ui.menuOpen ? settings.menuFps : settings.gameFps);
+    // The deadline already includes the time spent in Present on the preceding frame.
+    limiter.waitFor(ui.menuOpen ? settings.menuFps : settings.gameFps);
     frameStart = now();
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {

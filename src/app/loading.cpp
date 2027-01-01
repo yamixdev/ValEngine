@@ -89,7 +89,7 @@ void App::drawLoading(float gap) {
     renderer.targets();
     renderer.close(1);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
-    renderer.present();
+    renderer.present(settings.vsync > 0);
     loadingLeft = 1;
 }
 

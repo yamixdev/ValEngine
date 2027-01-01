@@ -162,12 +162,13 @@ bool App::setup() {
             renderer.saveBmp((test.folder / (L"setup" + std::to_wstring(shots++) + L".bmp")).wstring());
             if (s.failed()) return false;
         }
-        if (!renderer.present()) return false;
+        if (!renderer.present(settings.vsync > 0)) return false;
         if (s.failed()) {
             if (ImGui::IsKeyPressed(ImGuiKey_Enter)) s.retry();
             if (ImGui::IsKeyPressed(ImGuiKey_Escape)) return false;
         }
-        Sleep(15);
+        // Keep this progress screen inexpensive without adding a full sleep after a blocking Present.
+        limiter.waitFor(settings.menuFps > 0 ? std::min(settings.menuFps, 60.f) : 60.f);
     }
     ui.menuOpen = false;  // Esc may have been pressed while waiting
     return true;
