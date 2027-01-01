@@ -22,6 +22,9 @@ for table in tables:
             errors.append(f'{table.name}:{line}: malformed entry')
             continue
         en, ru = map(json.loads, row.groups())
+        formats = r'%(?:%|(?:\d+)?(?:\.\d+)?[dfgs])'
+        if re.findall(formats, en) != re.findall(formats, ru):
+            errors.append(f'{table.name}:{line}: inconsistent format arguments for {en!r}')
         if not en or not ru.strip() or '\ufffd' in ru or '???' in ru:
             errors.append(f'{table.name}:{line}: blank or damaged translation for {en!r}')
         if en in entries:

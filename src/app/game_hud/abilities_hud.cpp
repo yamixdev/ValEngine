@@ -60,7 +60,7 @@ void GameHud::drawAbilities(const Abilities& a) {
                 c <= (last && s.ready ? s.most : s.charges) ? kCharged : kEmpty);
         if (s.key == VK_LBUTTON || s.key == VK_RBUTTON || s.key == VK_MBUTTON || s.key >= kWheelUp)
             keyIcon::draw(art, s.key, {x - keyIcon::kHeight / 2, kEnds - kKeyUp - keyIcon::kHeight / 2});
-        else art.centered(HudArt::Regular, 10, {x, kEnds - kKeyUp}, keyName(s.key), {});
+        else art.centered(HudArt::Regular, 10, {x, kEnds - kKeyUp}, loc::keyLabel(keyName(s.key)), {});
         art.flipbook("ability_front", {left - 3.5f, 953.37f}, {whole + 9, 102.63f}, {.1333f, .5412f, .3961f}, 4, 4, float((now_ - f.front) / kFlash));
         if (s.held) {
             const auto does = [&](int n) { return art.find("prompt:" + a.agent + ':' + std::to_string(k) + ':' + std::to_string(n)); };

@@ -2,9 +2,14 @@
 #pragma once
 #include <cstddef>
 #include <cstring>
+#include <string>
 #include <string_view>
 
 namespace utf8 {
+    inline void stripBom(std::string& firstLine) {
+        if (firstLine.starts_with("\xef\xbb\xbf")) firstLine.erase(0, 3);
+    }
+
     inline constexpr char32_t replacement = 0xfffd;
     inline bool scalar(char32_t c) { return c <= 0x10ffff && !(c >= 0xd800 && c <= 0xdfff); }
 

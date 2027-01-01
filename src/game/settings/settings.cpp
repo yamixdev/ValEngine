@@ -1,4 +1,5 @@
 #include "game/settings/settings.h"
+#include "engine/core/utf8.h"
 #include "engine/core/safe_file.h"
 #include <algorithm>
 #include <cmath>
@@ -66,7 +67,8 @@ bool loadSettings(Settings& a, const std::filesystem::path& file) {
     std::string line;
     std::vector<Crosshair> crosshairs;
     std::array<bool, kActionCount> read{};
-    while (std::getline(in, line)) {
+    for (bool first = true; std::getline(in, line); first = false) {
+        if (first) utf8::stripBom(line);
         const auto p = line.find('=');
         if (p == std::string::npos) continue;
         const std::string name = line.substr(0, p);

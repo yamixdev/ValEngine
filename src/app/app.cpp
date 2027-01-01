@@ -106,11 +106,12 @@ int App::run(HINSTANCE instance) {
     if (test.on && !test.drill.empty()) {
         const auto file = drillsFolder() / (test.drill + ".drill");
         placeCamera();
-        test.editor ? editDrill(file) : playDrill(file);
+        if (test.editor) editDrill(file);
+        else if (DrillPlan plan; loadPlan(plan, file)) playDrill(file, plan);
     }
-    if (!options.drill.empty() && level.hasMap) {
+    if (options.plan && level.hasMap) {
         placeCamera();
-        playDrill(options.drill);
+        playDrill(options.drill, *options.plan);
     }
     startReaders();
     connectCombat();

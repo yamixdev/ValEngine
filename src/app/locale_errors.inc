@@ -140,3 +140,4 @@ VE_TEXT("weapon file from another version", "Файл оружия создан 
 VE_TEXT("weapon without arms", "Оружие без рук")
 VE_TEXT("weapons out of order", "Нарушен порядок видов оружия")
 VE_TEXT("wrong number of materials", "Неверное количество материалов")
+VE_TEXT("The game file reader was not found.", "Модуль чтения игровых файлов не найден.")

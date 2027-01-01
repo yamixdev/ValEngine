@@ -1,6 +1,7 @@
 #pragma once
 #include "game/drills/drill_plan.h"
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 // The play page is laid out in 1080-high HUD units, not screen pixels.
@@ -31,8 +32,13 @@ namespace play_menu {
     }
 
     inline bool canStart(const SavedDrill& d) { return d.spots > 0 && !d.file.empty(); }
-    inline bool canLaunch(const DrillPlan& d, const std::string& map, bool defense) {
-        return !d.spots.empty() && d.map == map && d.defense == defense;
+    inline bool canLaunch(const DrillPlan& d, const std::string& map, std::optional<bool> defense) {
+        return !d.spots.empty() && d.map == map && (!defense || d.defense == *defense);
+    }
+
+    inline bool loadSelection(DrillPlan& plan, const SavedDrill& row, const std::string& map) {
+        return canStart(row) && loadPlan(plan, row.file) && canLaunch(plan, map, row.defense)
+            && plan.title == row.name && plan.site == row.site && plan.spots.size() == row.spots;
     }
 
     // A selected drill may disappear or become unplayable when the on-disk list refreshes.

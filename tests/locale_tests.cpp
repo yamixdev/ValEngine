@@ -1,5 +1,6 @@
 #include "app/locale.h"
 #include "app/locale_diagnostic.h"
+#include "app/menu/play_layout.h"
 #include "game/drills/drill_code.h"
 #include "game/settings/settings.h"
 #include <chrono>
@@ -22,6 +23,10 @@ int main() {
     }
     CHECK(loc::tr("LEAVE MATCH") == "ВЫЙТИ ИЗ МАТЧА"sv);
     CHECK(loc::tr("QUIT GAME") == "ВЫЙТИ ИЗ ИГРЫ"sv);
+    CHECK(loc::keyLabel("Down") == "Стрелка вниз" && loc::keyLabel("Left") == "Стрелка влево");
+    CHECK(loc::keyLabel("Mouse Wheel Up") == "Колесо вверх");
+    CHECK(loc::tr(siteTitle("A")) == "ТОЧКА A");
+    CHECK(loc::diagnostic("The game file reader was not found.") == "Модуль чтения игровых файлов не найден.");
     CHECK(loc::tr("GETTING THE GAME READY") != "GETTING THE GAME READY"sv);
     CHECK(loc::tr(nullptr) == nullptr);
     CHECK(loc::diagnostic("missing animation Проверь меня").ends_with("Проверь меня"));
@@ -34,6 +39,7 @@ int main() {
     CHECK(positions(1) == "1 позиция" && positions(2) == "2 позиции" && positions(0) == "0 позиций");
     CHECK(positions(11) == "11 позиций" && positions(14) == "14 позиций" && positions(21) == "21 позиция");
     loc::apply(P::English, true);
+    CHECK(loc::keyLabel("Down") == "Down" && loc::tr(siteTitle("B")) == "B SITE");
     CHECK(positions(1) == "1 position" && positions(23) == "23 positions");
 
     namespace fs = std::filesystem;
@@ -44,6 +50,8 @@ int main() {
     Settings settings;
     CHECK(!loadSettings(settings, file) && settings.language == P::System);
     CHECK(loc::readPreference(file) == P::System);
+    { std::ofstream out(file); out << "\xef\xbb\xbflanguage=ru\n"; }
+    CHECK(loadSettings(settings, file) && settings.language == P::Russian && loc::readPreference(file) == P::Russian);
     { std::ofstream out(file); out << "sens=0.25\nlanguage=xx\n"; }
     CHECK(loadSettings(settings, file) && settings.sens == .25f && settings.language == P::System);
     for (P selected : {P::Russian, P::English, P::System}) {
@@ -60,6 +68,18 @@ int main() {
     CHECK(savePlan(p, drill) && loadPlan(q, drill) && q.title == p.title);
     const auto list = savedDrills(root, p.map);
     CHECK(list.size() == 1 && list[0].name == p.title);
+    CHECK(play_menu::loadSelection(q, list[0], p.map));
+    const DrillPlan snapshot = q;
+    for (int change = 0; change < 4; ++change) {
+        DrillPlan other = p;
+        if (change == 0) other.defense = true;
+        if (change == 1) other.map = "Triad";
+        if (change == 2) other.title = "Отмена";
+        if (change == 3) other.spots.clear();
+        CHECK(savePlan(other, drill) && !play_menu::loadSelection(q, list[0], p.map));
+    }
+    CHECK(fs::remove(drill) && !play_menu::loadSelection(q, list[0], p.map));
+    CHECK(snapshot.title == p.title && play_menu::canLaunch(snapshot, p.map, false));
     std::string why;
     CHECK(readDrillCode(writeDrillCode(p), q, why) && q.title == p.title);
 }

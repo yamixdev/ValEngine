@@ -251,7 +251,7 @@ private:
     void rangeRows();
     void skinTestRows();
     void restartMatch();
-    void go(const std::wstring& map, const std::filesystem::path& drill = {});  // closes this place and opens another
+    void go(const std::wstring& map, const std::filesystem::path& drill = {}, std::optional<DrillPlan> plan = {});
 
     // menu/main_menu.cpp
     void playPage();
@@ -294,8 +294,10 @@ private:
     bool takesDrills() const;
     std::filesystem::path drillsFolder() const;
     void changeMatch(const DrillPlan* plan);
-    void playDrill(const std::filesystem::path& file);
-    void editDrill(const std::filesystem::path& file);
+    void playDrill(const std::filesystem::path& file, const DrillPlan& plan);
+    void playEditedDrill();
+    void editDrill(const std::filesystem::path& file, std::optional<bool> defense = {});
+    void staleDrill();
     void newDrill(bool defense);
     void leaveDrill();
     void drillKeys();

@@ -118,7 +118,7 @@ void App::hudGame() {
         const std::string name = k < 2 ? loadout[k] : kKnife;
         const auto& keys = settings.keys.t[size_t(ActPrimary) + k];
         const Skin* skin = skinInUse[name].empty() ? nullptr : findSkin(name, skinInUse[name]);
-        items[k] = {name, k < 2 ? capitals(name) : "MELEE", skin ? capitals(skin->name) : "", keyName(keys[0] ? keys[0] : keys[1])};
+        items[k] = {name, k < 2 ? capitals(name) : "MELEE", skin ? capitals(skin->name) : "", loc::keyLabel(keyName(keys[0] ? keys[0] : keys[1]))};
     }
     gameHud.drawInventory(items, hand);
     if (parts.count()) hudUse();

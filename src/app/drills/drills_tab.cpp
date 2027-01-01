@@ -1,6 +1,7 @@
 // The drills made in the editor: their list in the menu, going in and out of one, and the frame of the editor.
 #include "app/app.h"
 #include "app/locale.h"
+#include "app/menu/play_layout.h"
 #include "game/drills/drill_code.h"
 #include "game/modes/ranks.h"
 #include <algorithm>
@@ -40,10 +41,30 @@ void App::changeMatch(const DrillPlan* plan) {
     bots.rules = editor ? editor->rehearsal.rules() : mode->botRules(settings, true);
 }
 
-void App::playDrill(const std::filesystem::path& file) {
-    DrillPlan plan;
-    if (!loadPlan(plan, file)) return;
+void App::staleDrill() {
+    drillLists.erase(textOf(level.name));
+    tellOfDrills(loc::tr("The drill changed or is no longer available. Select it again."));
+    ui.menuOpen = true;
+}
+
+void App::playEditedDrill() {
+    editor->save();
+    if (editor->failed) {
+        ui.menuOpen = true;
+        return tellOfDrills(loc::tr("Could not save it in the drills folder."));
+    }
+    if (editor->plan.spots.empty()) {
+        ui.menuOpen = true;
+        return tellOfDrills(loc::tr("Mark at least one bot position before playing."));
+    }
+    const DrillPlan plan = editor->plan;  // playDrill closes the editor
+    playDrill(drillFile, plan);
+}
+
+void App::playDrill(const std::filesystem::path& file, const DrillPlan& plan) {
+    if (!play_menu::canLaunch(plan, textOf(level.name), std::nullopt)) return staleDrill();
     drillFile = file;
+    subpage[MatchPage] = plan.defense;
     editor.reset();
     if (plan.defense) drill = std::make_unique<DefenseDrill>(plan, level.world(), ways.valid() ? ways.get() : nullptr);
     else drill = std::make_unique<AttackDrill>(plan, level.world(), ways.valid() ? ways.get() : nullptr);
@@ -52,9 +73,10 @@ void App::playDrill(const std::filesystem::path& file) {
     ui.menuOpen = ui.shopOpen = false;
 }
 
-void App::editDrill(const std::filesystem::path& file) {
+void App::editDrill(const std::filesystem::path& file, std::optional<bool> defense) {
     DrillPlan plan;
-    if (!loadPlan(plan, file)) return;
+    if (!loadPlan(plan, file) || plan.map != textOf(level.name) || (defense && plan.defense != *defense)) return staleDrill();
+    subpage[MatchPage] = 0;
     const Vec3 eye = camera.eye;
     const float side = yaw, up = pitch;
     drillFile = file;
@@ -132,8 +154,8 @@ void App::drillKeys() {
     const bool changes = pressed[VK_F6] && !std::exchange(drillKeyDown, pressed[VK_F6]);
     drillKeyDown = pressed[VK_F6];
     if (drillFile.empty() || ui.shopOpen) return;
-    if (editor && (changes || clicked[ActRestart])) playDrill(drillFile);
-    else if (!editor && changes) editDrill(drillFile);
+    if (editor && (changes || clicked[ActRestart])) playEditedDrill();
+    else if (drill && changes) editDrill(drillFile, !drill->attacks());
 }
 
 void App::editorFrame() {
@@ -189,7 +211,7 @@ void App::planRows() {
     changed |= kit.settled();
     std::vector<std::string> regions = regionsOf(plan.map), names;
     regions.emplace_back();  // others
-    for (const std::string& r : regions) names.push_back((r.size() == 1 ? r + loc::tr(" SITE") : loc::tr(siteTitle(r))));
+    for (const std::string& r : regions) names.push_back(loc::tr(siteTitle(r)));
     int region = int(std::find(regions.begin(), regions.end(), plan.site) - regions.begin());
     if (kit.dropdown(loc::tr("Region"), region, names, loc::tr("The part of the map it trains, under which it is listed. OTHERS is for anything else."))) {
         plan.site = regions[size_t(region)];
@@ -245,30 +267,30 @@ const std::vector<SavedDrill>& App::drillsOf(const std::string& map) {
 void App::drillsPage() {
     if (editor) {
         if (kit.side(loc::tr("BACK TO EDITING"))) ui.menuOpen = false;
-        if (kit.side(loc::tr("PLAY THE DRILL"))) {
-            editor->save();
-            return playDrill(drillFile);
-        }
+        if (kit.side(loc::tr("PLAY THE DRILL"))) return playEditedDrill();
         if (kit.side(loc::tr("LEAVE THE EDITOR"))) {
             editor->save();
+            if (editor->failed) return tellOfDrills(loc::tr("Could not save it in the drills folder."));
+            subpage[MatchPage] = editor->plan.defense;
             return leaveDrill();
         }
         if (kit.side(loc::tr("COPY DRILL CODE"))) {
             editor->save();
+            if (editor->failed) return tellOfDrills(loc::tr("Could not save it in the drills folder."));
             shareDrill(drillFile);
         }
         if (drillNoticeShows()) kit.sideText(drillNotice);
         return planRows();
     }
     if (drill) {
-        if (kit.side(loc::tr("EDIT THIS DRILL"))) return editDrill(drillFile);
+        if (kit.side(loc::tr("EDIT THIS DRILL"))) return editDrill(drillFile, !drill->attacks());
         if (kit.side(loc::tr("COPY DRILL CODE"))) shareDrill(drillFile);
         if (kit.side(loc::tr("LEAVE THE DRILL"))) {
             leaveDrill();
             ui.menuOpen = false;
             return;
         }
-        kit.sideText(keyName(settings.keys.t[ActRestart][0]) + loc::tr(" starts it again and F6 goes to the editor."));
+        kit.sideText(loc::keyLabel(keyName(settings.keys.t[ActRestart][0])) + loc::tr(" starts it again and F6 goes to the editor."));
     } else {
         const bool defense = subpage[MatchPage] == 1;
         if (kit.side(defense ? loc::tr("NEW DEFENSE DRILL") : loc::tr("NEW ATTACK DRILL"))) return newDrill(defense);
@@ -283,18 +305,19 @@ void App::drillsPage() {
 // The ones of a side, in a section for each site.
 void App::drillList(bool defense) {
     const std::vector<SavedDrill>& all = drillsOf(textOf(level.name));
-    std::filesystem::path plays, edits;
+    const SavedDrill* plays = nullptr;
+    std::filesystem::path edits;
     kit.beginList(defense ? "defense" : "attack", MenuKit::kUnderSubtabs);
     std::string site;
     bool any = false;
     for (const SavedDrill& d : all) {
         if (d.defense != defense) continue;
-        if (const std::string now = (d.site.size() == 1 ? d.site + loc::tr(" SITE") : loc::tr(siteTitle(d.site))); !any || now != site) kit.section((site = now).c_str());
+        if (const std::string now = loc::tr(siteTitle(d.site)); !any || now != site) kit.section((site = now).c_str());
         any = true;
         ImGui::PushID(textOf(d.file.filename()).c_str());
         const std::string detail = defense ? loc::count(int(d.spots), "path", "paths", "маршрут", "маршрута", "маршрутов") : loc::count(int(d.spots), "place", "places", "позиция", "позиции", "позиций");
         const int button = kit.actions(d.name, detail, {loc::tr("PLAY"), loc::tr("EDIT"), loc::tr("SHARE"), loc::tr("DELETE")}, d.spots ? 0 : 5);
-        if (button == 0) plays = d.file;
+        if (button == 0) plays = &d;
         else if (button == 1) edits = d.file;
         else if (button == 2) shareDrill(d.file);
         else if (button == 3) {
@@ -315,7 +338,11 @@ void App::drillList(bool defense) {
         std::filesystem::remove(drillToDelete, e);
         drillToDelete.clear();
         drillLists.clear();
+        return;
     }
-    if (!plays.empty()) playDrill(plays);
-    else if (!edits.empty()) editDrill(edits);
+    if (plays) {
+        DrillPlan plan;
+        if (!play_menu::loadSelection(plan, *plays, textOf(level.name))) return staleDrill();
+        playDrill(plays->file, plan);
+    } else if (!edits.empty()) editDrill(edits, defense);
 }

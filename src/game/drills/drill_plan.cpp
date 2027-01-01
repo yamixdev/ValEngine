@@ -1,4 +1,5 @@
 #include "game/drills/drill_plan.h"
+#include "engine/core/utf8.h"
 #include "engine/core/safe_file.h"
 #include <algorithm>
 #include <cctype>
@@ -64,7 +65,9 @@ std::pair<int, int> DrillPlan::bots() const {
 bool loadPlan(DrillPlan& plan, const std::filesystem::path& file) {
     std::ifstream in(file);
     std::string line;
-    if (!std::getline(in, line) || !line.starts_with(kHeader)) return false;
+    if (!std::getline(in, line)) return false;
+    utf8::stripBom(line);
+    if (!line.starts_with(kHeader)) return false;
     DrillPlan p;
     bool saysSite = false;
     while (std::getline(in, line)) {

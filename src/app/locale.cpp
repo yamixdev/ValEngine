@@ -1,4 +1,5 @@
 #include "app/locale.h"
+#include "engine/core/utf8.h"
 #include <windows.h>
 #include <atomic>
 #include <fstream>
@@ -35,8 +36,10 @@ Preference readPreference(const std::filesystem::path& settingsPath) {
     std::ifstream in(settingsPath);
     Preference result = Preference::System;
     std::string line;
-    while (std::getline(in, line))
+    for (bool first = true; std::getline(in, line); first = false) {
+        if (first) utf8::stripBom(line);
         if (line.starts_with("language=")) result = parse(std::string_view(line).substr(9));
+    }
     return result;
 }
 bool russian() { return inRussian.load(std::memory_order_relaxed); }
@@ -49,6 +52,14 @@ std::string tr(std::string_view english) {
     if (russian())
         if (const char* value = find(english)) return value;
     return std::string(english);
+}
+std::string keyLabel(std::string_view name) {
+    if (russian()) {
+        if (name == "Left") return "Стрелка влево";
+        if (name == "Right") return "Стрелка вправо";
+        if (name == "Down") return "Стрелка вниз";
+    }
+    return tr(name);
 }
 std::string count(int n, const char* singular, const char* plural,
                   const char* oneRu, const char* fewRu, const char* manyRu) {

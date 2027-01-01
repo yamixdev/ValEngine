@@ -89,10 +89,13 @@ void App::drawMenu() {
     kit.end();
 }
 
-void App::go(const std::wstring& map, const std::filesystem::path& toPlay) {
-    if (editor) editor->save();
+void App::go(const std::wstring& map, const std::filesystem::path& toPlay, std::optional<DrillPlan> plan) {
+    if (editor) {
+        editor->save();
+        if (editor->failed) return tellOfDrills(loc::tr("Could not save it in the drills folder."));
+    }
     if (map != L"Menu") say(HudArt::MapEntered);  // it goes on while the place opens
-    program.next = Program::Next{map, toPlay};
+    program.next = Program::Next{map, toPlay, std::move(plan)};
     ui.quit = true;
 }
 
@@ -109,7 +112,8 @@ void App::restartMatch() {
 // The column on the left: what is being played and the ways out of it.
 void App::matchSide() {
     std::string title = drill || editor ? drillTitle : rhythm ? "Rhythm" : level.isSkinsRange ? "Skins range" : textOf(level.name);
-    for (char& c : title) c = char(std::toupper(static_cast<unsigned char>(c)));
+    if (!drill && !editor)
+        for (char& c : title) c = char(std::toupper(static_cast<unsigned char>(c)));
     kit.sideTitle(editor ? loc::tr("EDITING") : loc::tr("PLAYING"), drill || editor || (!rhythm && !level.isSkinsRange) ? title : loc::tr(title));
     if (!editor && kit.side(loc::tr("RESTART"))) restartMatch();
     if (kit.side(loc::tr("LEAVE MATCH"))) go(L"Menu");

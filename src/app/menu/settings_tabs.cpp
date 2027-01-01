@@ -71,7 +71,7 @@ void App::generalPage() {
     kit.section(loc::tr("INTERFACE"));
     kit.onOff(loc::tr("Show HUD"), settings.showHud, loc::tr("Off: only the crosshair and the kill banner stay."));
     const auto& chatKey = settings.keys.t[ActChat];
-    kit.onOff(loc::tr("Show Chat"), settings.showChat, (std::string(loc::tr("Off: no message comes up. ")) + loc::tr(keyName(chatKey[chatKey[0] ? 0 : 1])) + loc::tr(" still opens it.")).c_str());
+    kit.onOff(loc::tr("Show Chat"), settings.showChat, (std::string(loc::tr("Off: no message comes up. ")) + loc::keyLabel(keyName(chatKey[chatKey[0] ? 0 : 1])) + loc::tr(" still opens it.")).c_str());
     kit.onOff(loc::tr("Show Kill Banner"), settings.killBanner, loc::tr("Off: no kill sound either."));
     kit.inside(true);
     kit.enabled(settings.killBanner > 0);
@@ -85,21 +85,9 @@ void App::generalPage() {
     kit.endList();
 }
 
-namespace {
-    std::string localizedKey(int k) {
-        const std::string name = keyName(k);
-        if (loc::russian()) {
-            if (name == "Left") return "Стрелка влево";
-            if (name == "Right") return "Стрелка вправо";
-            if (name == "Down") return "Стрелка вниз";
-        }
-        return loc::tr(name);
-    }
-}
-
 void App::keyRow(Action a) {
     auto& slots = settings.keys.t[size_t(a)];
-    const int box = kit.keys(a == ActLeft ? (loc::russian() ? "Влево" : "Left") : a == ActRight ? (loc::russian() ? "Вправо" : "Right") : loc::tr(kActionInfos[size_t(a)].name), localizedKey(slots[0]), localizedKey(slots[1]), ui.captureAction == a ? ui.captureSlot : -1);
+    const int box = kit.keys(a == ActLeft ? (loc::russian() ? "Влево" : "Left") : a == ActRight ? (loc::russian() ? "Вправо" : "Right") : loc::tr(kActionInfos[size_t(a)].name), loc::keyLabel(keyName(slots[0])), loc::keyLabel(keyName(slots[1])), ui.captureAction == a ? ui.captureSlot : -1);
     if (box < 0 || ui.captureAction >= 0) return;
     if (box >= 2) slots[size_t(box - 2)] = 0;
     else {

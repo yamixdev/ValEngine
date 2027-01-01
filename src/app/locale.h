@@ -13,6 +13,7 @@ bool russian();
 // Translate application-owned display text only. Paths, names, protocol values and user content do not pass through here.
 const char* tr(const char* english);
 std::string tr(std::string_view english);
+std::string keyLabel(std::string_view name);
 std::string count(int n, const char* singular, const char* plural,
                   const char* oneRu, const char* fewRu, const char* manyRu);
 std::wstring wide(std::string_view utf8);

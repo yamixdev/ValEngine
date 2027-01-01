@@ -17,8 +17,7 @@ void App::prepareLoadingPicture() {
         loadingTitle = mapTitle(level.name);
         if (level.isSkinsRange) loadingTitle = loc::tr("SKINS RANGE");
         if (level.name == L"Rhythm") loadingTitle = loc::tr("RHYTHM");
-        DrillPlan plan;
-        if (!options.drill.empty() && loadPlan(plan, options.drill)) loadingSubtitle = plan.fullTitle();
+        if (options.plan) loadingSubtitle = options.plan->fullTitle();
     }
 }
 

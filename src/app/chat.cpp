@@ -194,5 +194,5 @@ bool App::chatPopups() const { return settings.showHud > 0 && settings.showChat 
 
 void App::hudChat() {
     const auto& keys = settings.keys.t[ActChat];
-    gameHud.drawChat(chat, chatOpen, chatPopups(), loc::tr("Mouse wheel scrolls, ") + keyName(keys[0] ? keys[0] : keys[1]) + loc::tr(" closes"));
+    gameHud.drawChat(chat, chatOpen, chatPopups(), loc::tr("Mouse wheel scrolls, ") + loc::keyLabel(keyName(keys[0] ? keys[0] : keys[1])) + loc::tr(" closes"));
 }

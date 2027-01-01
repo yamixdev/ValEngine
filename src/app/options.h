@@ -1,6 +1,8 @@
 // What the command line and the environment ask for. Everything a test run can fake is read here, once.
 #pragma once
 #include "engine/render/renderer.h"
+#include "game/drills/drill_plan.h"
+#include <optional>
 #include <array>
 #include <filesystem>
 #include <string>
@@ -75,6 +77,7 @@ struct TestOptions {
 struct Options {
     std::wstring map;  // --map <file>: a map converted by the extractor, or a built-in one by name; without it, the main menu
     std::filesystem::path drill;  // one made in the editor, to play as soon as the map opens
+    std::optional<DrillPlan> plan;  // validated Play selection, shared by loading and match startup
     std::filesystem::path exe;
     std::string version;  // of this delivery: tools/dev.ps1 leaves it in version.txt, next to the application
     TestOptions test;
