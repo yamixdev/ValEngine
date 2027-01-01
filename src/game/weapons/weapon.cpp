@@ -1,5 +1,6 @@
 // Life of the weapon in hand: request, arrival, draw, store and the queries of the application.
 #include "game/weapons/weapon_internal.h"
+#include <atomic>
 #include <fstream>
 #include <filesystem>
 
@@ -23,10 +24,11 @@ void Weapon::launch() {
                 i->other = read(d, form.wstring(), i->base.get());
         }
         if (i->skinPack) {
-            static unsigned turn = 0;
+            // Different weapon instances (including the collection preview) load variants concurrently.
+            static std::atomic_uint turn{0};
             i->skinPack->fx.isNew = i->skinPack->fx.state = i->skinPack->fx.picks
                 ? int((unsigned(std::chrono::steady_clock::now().time_since_epoch().count() / 1000)
-                + turn++) % unsigned(i->skinPack->fx.states)) : 0;
+                + turn.fetch_add(1, std::memory_order_relaxed)) % unsigned(i->skinPack->fx.states)) : 0;
         }
         return i;
     });
