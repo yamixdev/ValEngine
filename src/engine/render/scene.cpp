@@ -242,6 +242,9 @@ bool Scene::init(Renderer& v, const MapCpu& m, std::string& error) {
         (mat_[mt].mode == 5 ? effects_ : mat_[mt].mode == 4 ? sky_ : mat_[mt].mode == 3 ? transp_ : opaque_)
             .push_back({ma, se, mt, lu, only, ps});
     }
+    // Use the very same groups as the shadow pass, including alpha-tested geometry.
+    for (const Group& g : opaque_)
+        for (uint32_t i : g.pieces) pieces_[i].castsShadow = true;
     // water covers the background; translucents come on top
     std::stable_partition(effects_.begin(), effects_.end(), [&](const Group& g) { return (mat_[g.material].options & 15) == 6; });
     size_t largest = 1;
@@ -290,13 +293,11 @@ bool Scene::init(Renderer& v, const MapCpu& m, std::string& error) {
     return ok;
 }
 
-static bool same(const Vec3& a, const Vec3& b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
-
 void Scene::changePiece(Renderer& v, int piece, const Change& now) {
     Moving& m = moving_.at(piece);
     const Change before = m.now;
-    const bool stays = before.up == now.up && before.turn == now.turn && before.gone == now.gone;
-    if (stays && before.glows == now.glows && same(before.glow, now.glow)) return;
+    const bool stays = sceneSameGeometry(before, now);
+    if (stays && before.glows == now.glows && sceneSameVector(before.glow, now.glow)) return;
     m.now = now;
     PieceGpu g = m.loaded;
     if (now.glows) {
@@ -324,13 +325,12 @@ void Scene::changePiece(Renderer& v, int piece, const Change& now) {
     box.center = placed(box.center);
     if (now.turn)
         for (Vec3& h : box.half) h = turned(h);
-    visible_.clear();
-    shadowReady_ = false;
+    seenFrom_.invalidate();
+    if (sceneShadowChanges(p.castsShadow, before, now)) shadowReady_ = false;
 }
 
 void Scene::findVisible(const float vp[16], const Camera& cam, float width) {
-    if (visible_.size() == pieces_.size() && !std::memcmp(seenFrom_, vp, sizeof seenFrom_)) return;
-    std::memcpy(seenFrom_, vp, sizeof seenFrom_);
+    if (visible_.size() == pieces_.size() && seenFrom_.matches(vp, cam.eye, width)) return;
     float pl[20];
     for (int k = 0; k < 5; k++) {
         for (int i = 0; i < 4; i++)
@@ -350,20 +350,18 @@ void Scene::findVisible(const float vp[16], const Camera& cam, float width) {
     }
     static const bool drawsHidden = GetEnvironmentVariableA("VAL_HIDDEN", nullptr, 0) > 0;
     if (!drawsHidden) occlusion_.hide(vp, cam.eye, width, boxes_, visible_);
+    seenFrom_.remember(vp, cam.eye, width);
 }
 
-void Scene::drawGroups(Renderer& v, const std::vector<Group>& gs, Pass pass) {
+bool Scene::drawGroups(Renderer& v, const std::vector<Group>& gs, Pass pass) {
     const bool shadow = pass == Pass::Shadow, deep = pass == Pass::Depth, solid = &gs == &opaque_ && !shadow && !deep;
     // First gathers the visible instances into a single buffer; then draws each group from it.
     ID3D11DeviceContext* x = v.ctx();
-    struct Slice {
-        const Group* g;
-        UINT ini, n;
-    };
-    std::vector<Slice> slices;
-    slices.reserve(gs.size());
+    slices_.clear();
+    if (gs.empty()) return true;
+    slices_.reserve(gs.size());
     D3D11_MAPPED_SUBRESOURCE mp;
-    if (FAILED(x->Map(inst_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mp))) return;
+    if (FAILED(x->Map(inst_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mp))) return false;
     uint32_t* f = static_cast<uint32_t*>(mp.pData);
     UINT total = 0;
     for (const Group& g : gs) {
@@ -374,12 +372,12 @@ void Scene::drawGroups(Renderer& v, const std::vector<Group>& gs, Pass pass) {
                 *f++ = i;
                 total++;
             }
-        if (total > ini) slices.push_back({&g, ini, total - ini});
+        if (total > ini) slices_.push_back({&g, ini, total - ini});
     }
     x->Unmap(inst_.Get(), 0);
     bool covered = false;
     int mAnt = -1, gAnt = -1, lAnt = -2, sAnt = -2;
-    for (const auto& [g, ini, n] : slices) {
+    for (const auto& [g, ini, n] : slices_) {
         if (solid && (mat_[g->material].mode == 1) != covered) {
             covered = !covered;
             x->OMSetDepthStencilState((covered ? reads_ : writes_).Get(), 0);
@@ -419,14 +417,15 @@ void Scene::drawGroups(Renderer& v, const std::vector<Group>& gs, Pass pass) {
             visiblePieces += int(n);
         }
     }
+    return true;
 }
 
-static void multiply(ID3D11DeviceContext* x, ID3D11Buffer* b, const Frame& q) {
+static bool multiply(ID3D11DeviceContext* x, ID3D11Buffer* b, const Frame& q) {
     D3D11_MAPPED_SUBRESOURCE m;
-    if (SUCCEEDED(x->Map(b, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) {
-        std::memcpy(m.pData, &q, sizeof q);
-        x->Unmap(b, 0);
-    }
+    if (FAILED(x->Map(b, 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return false;
+    std::memcpy(m.pData, &q, sizeof q);
+    x->Unmap(b, 0);
+    return true;
 }
 
 void Scene::makeShadow(Renderer& v) {
@@ -443,7 +442,7 @@ void Scene::makeShadow(Renderer& v) {
     std::memcpy(vpS_, m, 64);
     Frame q{};
     std::memcpy(q.vpS, m, 64);
-    multiply(x, cb_.Get(), q);
+    if (!multiply(x, cb_.Get(), q)) return;
     ID3D11ShaderResourceView* nothing = nullptr;
     x->PSSetShaderResources(3, 1, &nothing);
     x->ClearDepthStencilView(dsS_.Get(), D3D11_CLEAR_DEPTH, 1, 0);
@@ -454,8 +453,8 @@ void Scene::makeShadow(Renderer& v) {
     x->RSSetState(rsS_.Get());
     x->VSSetShader(vsS_.Get(), nullptr, 0);
     x->PSSetShader(psS_.Get(), nullptr, 0);
-    drawGroups(v, opaque_, Pass::Shadow);
-    shadowReady_ = true;
+    // A failed instance upload leaves the cache dirty so the next frame retries.
+    shadowReady_ = drawGroups(v, opaque_, Pass::Shadow);
 }
 
 float Scene::study() {
@@ -482,7 +481,7 @@ void Scene::draw(Renderer& v, const Camera& cam, const Light& light) {
     x->PSSetConstantBuffers(0, 1, cb_.GetAddressOf());
     x->OMSetBlendState(nullptr, nullptr, ~0u);
     if (!shadowReady_) makeShadow(v);
-    if (!v.targets()) return;
+    if (!v.targets() || !shadowReady_) return;
     Frame q{};
     cameraMatrix(cam, v.aspect(), q.vp);
     std::memcpy(q.vpS, vpS_, 64);
@@ -499,7 +498,7 @@ void Scene::draw(Renderer& v, const Camera& cam, const Light& light) {
     q.light[3] = ver;
     static const auto t0 = std::chrono::steady_clock::now();
     q.indirect[3] = std::chrono::duration<float>(std::chrono::steady_clock::now() - t0).count();
-    multiply(x, cb_.Get(), q);
+    if (!multiply(x, cb_.Get(), q)) return;
     findVisible(q.vp, cam, v.width());
     x->RSSetState(rs_.Get());
     x->PSSetShaderResources(3, 1, srvS_.GetAddressOf());

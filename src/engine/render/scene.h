@@ -3,6 +3,7 @@
 #include "engine/assets/map_file.h"
 #include "engine/render/occlusion.h"
 #include "engine/render/renderer.h"
+#include "engine/render/scene_cache.h"
 #include <map>
 
 class Scene {
@@ -14,12 +15,7 @@ public:
     int visiblePieces = 0, calls = 0;
     // How a piece of the parts of the map that move or break is now, from where it was loaded: higher, turned around a line, gone, or
     // glowing with another color.
-    struct Change {
-        float up = 0, turn = 0;  // turn: radians around the axis that goes through the pivot
-        Vec3 pivot, axis;
-        bool gone = false, glows = false;
-        Vec3 glow;
-    };
+    using Change = SceneChange;
     void changePiece(Renderer& v, int piece, const Change& now);
 private:
     template <class T> using P = Microsoft::WRL::ComPtr<T>;
@@ -44,7 +40,7 @@ private:
     struct Piece {
         Vec3 center;
         float radius;
-        bool gone = false;
+        bool gone = false, castsShadow = false;
     };
 
     struct Moving {
@@ -57,14 +53,19 @@ private:
     // Depth: only the solid part of the scene, so that what ends up covered costs no light
     enum class Pass { Shadow, Depth, Color };
     void findVisible(const float vp[16], const Camera& cam, float width);
-    void drawGroups(Renderer& v, const std::vector<Group>& gs, Pass pass);
+    bool drawGroups(Renderer& v, const std::vector<Group>& gs, Pass pass);
     void makeShadow(Renderer& v);
     std::vector<Mesh> meshes_;
     std::vector<Piece> pieces_;
     std::map<int, Moving> moving_;  // of the parts of the map
     std::vector<TurnedBox> boxes_;  // of each piece
     Occlusion occlusion_;
-    float seenFrom_[16]{};  // the camera of visible_
+    SceneVisibilityKey seenFrom_;
+    struct Slice {
+        const Group* g;
+        UINT ini, n;
+    };
+    std::vector<Slice> slices_;  // CPU scratch only; each pass uploads its own instance data
     std::vector<Group> opaque_, transp_, sky_, effects_;
     std::vector<P<ID3D11ShaderResourceView>> tex_;
     std::vector<MaterialCpu> mat_;
