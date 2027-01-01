@@ -385,6 +385,12 @@ private:
     int refreshFailures = 0;  // already told in the chat
     double extractionChecked = 0, readChecked = 0;
     std::map<std::string, SkinCatalog> skins;
+    // What each weapon rolled when it was born, for the skins whose pieces vary: it stays until another one is bought or it changes skin.
+    struct Born {
+        std::string color;
+        unsigned grip = 0, side = 0;
+    };
+    std::map<std::string, Born> born;
     std::map<std::string, std::string> skinInUse;  // weapon -> path of the skin in use
 
     struct Request {

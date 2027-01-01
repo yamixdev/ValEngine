@@ -105,9 +105,10 @@ void App::use(const std::string& n, const std::string& color, bool take) {
         request = {};
         return;
     }
-    // Phaseguard: the grip is rolled when the weapon is born (on purchase), not on each equip. Each option has its own file:
-    // name.weapon, name~1.weapon...
+    // Phaseguard and Recon: the pieces are rolled when the weapon is born (on purchase), not on each equip. Each grip has its own
+    // file, name.weapon, name~1.weapon..., and the side piece is another roll, among the ones inside it.
     std::filesystem::path skinPath;
+    unsigned side = 0;
     if (k) {
         std::vector<std::filesystem::path> op{skinFile(dataFolder, *k)};
         for (int i = 1; i < 8; i++) {
@@ -118,7 +119,11 @@ void App::use(const std::string& n, const std::string& color, bool take) {
             op.push_back(q);
         }
         static std::mt19937 dice{std::random_device{}()};
-        skinPath = op[dice() % op.size()];
+        auto& mine = born[n];
+        if (mine.color != k->color) mine = {k->color, unsigned(dice()), unsigned(dice())};
+        if (test.hasPieces) mine.grip = test.grip, mine.side = test.side;
+        skinPath = op[mine.grip % op.size()];
+        side = mine.side;
     }
     if (n == kKnife) {
         knife.ask(renderer, n, weaponFile(n).wstring(), skinPath.wstring());
@@ -128,7 +133,7 @@ void App::use(const std::string& n, const std::string& color, bool take) {
         request = {};
         return;
     }
-    weapon.ask(renderer, n, weaponFile(n).wstring(), skinPath.wstring());
+    weapon.ask(renderer, n, weaponFile(n).wstring(), skinPath.wstring(), side);
     wantedWeapon = n;
     if (take) hand = slotOf(n);
     loadout[size_t(slotOf(n))] = n;
@@ -149,7 +154,7 @@ void App::startWeapons() {
         weapon.shortTrace = test.trace[0] == '2';
     }
     if (test.on && !test.skin.empty() && test.weapon != kKnife)
-        weapon.ask(renderer, wantedWeapon, weaponFile(wantedWeapon).wstring(), std::filesystem::path(test.skin).wstring());
+        weapon.ask(renderer, wantedWeapon, weaponFile(wantedWeapon).wstring(), std::filesystem::path(test.skin).wstring(), test.side);
     else use(wantedWeapon, std::string(skinInUse[wantedWeapon]));
     if (!request.reading && weapon.receive(sound, weaponError, true) != 1) {
         if (test.on) weaponNotice = "ERROR " + weaponError;
@@ -329,6 +334,8 @@ void App::pollReaders() {
         const int r = reader.check();
         if (r == 1) {
             skins.erase(request.weapon);
+            // it was read now, whatever its version says: a reader older than this program would make it be read forever
+            if (const Skin* k = findSkin(request.weapon, request.color); k && isCurrent(skinFile(dataFolder, *k), "TRAt")) refresher.tried(skinName(*k));
             use(request.weapon, request.color, request.take);
             if (request.reading) {
                 weaponNotice = "The read finished without creating the file.";

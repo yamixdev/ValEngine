@@ -193,6 +193,8 @@ function Step-Version {
 
 function Publish-Build {
     $next = "$player\play\next"; $staging = "$player\play\staging"
+    # data_versions.txt is inside the extractor too, and affected.ps1 may have changed it since the last time it was built
+    dotnet build "$root\tools\extractor" -c Release -v:q -nologo -clp:ErrorsOnly | Out-Host; Assert-Done 'The extractor'
     # one delivery still waiting: this one goes on top of it
     if ((Test-Path $next) -and !(Test-Path $staging)) { Rename-Item $next 'staging' }
     [void](New-Item -ItemType Directory -Force "$staging\app\extractor", "$staging\data")

@@ -39,6 +39,7 @@ void App::buy(const std::string& name) {
     const Skin* skin = findSkin(name, color);
     const bool already = isCurrent(weaponFile(name));
     weapon.refill(name);
+    born.erase(name);
     use(name, skin && isCurrent(skinFile(dataFolder, *skin), "TRAt") ? color : "");
     if (already) ui.shopOpen = false;
     else bought = name;

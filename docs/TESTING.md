@@ -66,6 +66,7 @@ folder. It is `ValEngine.exe --test <folder> <fps> <menu> [map]` underneath. The
 | `VAL_SHOW` | `1` shows the window and lets the sound out, with `VAL_VOLUME`. Only when the person asks to watch |
 | `VAL_TIME`, `VAL_DT` | seconds until the capture; fixed step, for runs that repeat exactly |
 | `VAL_WEAPON`, `VAL_SKIN`, `VAL_REQUEST`, `VAL_SWAP` | weapon; skin file; skin by name; weapon to change to at 1 s |
+| `VAL_PIECES` | `1 2`: the second grip and the third side piece, instead of the roll, in the skins with pieces that vary (Recon, Phaseguard). With `VAL_SKIN`, the file says the grip |
 | `VAL_HANDS` | agent of the player: hands and steps |
 | `VAL_LEFT` | `1` the left hand holds the weapons, `0` the right one |
 | `VAL_ACTION` | `shoot`, `shootaiming`, `shootalt`, `shootrelease`, `shootandequip`, `aim`, `aimshoot`, `shootaim`, `reload`, `reloadempty`, `inspect`, `cutaim`, `cutshot`, `twothenalt` (two quick shots and the alternate fire), `hunt` (aims at the nearest bot) |

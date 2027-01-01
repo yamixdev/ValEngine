@@ -182,7 +182,7 @@ void Weapon::update(float dt, const WeaponButtons& b, ShotState state, const Vec
     // The idle of a knife's pieces starts over each time it comes back on screen (bReinitializeOnBecomingRelevant): its first frame
     // is the one the swings end on. Left running underneath, the Divergence cube turned at once at the end of each swing.
     const Anim* over = num().knife.exists && !action_.empty() ? anim(action_, 1) : nullptr;
-    const bool covers = over && !over->additive && (over->loop >= 0 || tAction_ < over->dur - std::max(over->exits, .05f));
+    const bool covers = over && !over->additive && over->left(tAction_, .05f) >= 1;
     tRest_ = covers ? 0 : num().knife.exists ? tRest_ + dt : tStep_;
     // time since the weapon came to rest after an action
     tIdle_ = action_.empty() ? tIdle_ + dt : 0;

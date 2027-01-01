@@ -32,7 +32,8 @@ class Weapon {
 public:
     bool init(Renderer& v, std::string& error);  // drawing resources; after this, request
     // Reads the weapon in the background; the current one stays in hand until the new one is ready. Empty skin: standard look.
-    void ask(Renderer& v, const std::string& name, const std::wstring& file, const std::wstring& skin);
+    // side: which of the side pieces the skin carries, when it has several (Recon)
+    void ask(Renderer& v, const std::string& name, const std::wstring& file, const std::wstring& skin, unsigned side = 0);
     int receive(Sound& sound, std::string& error, bool waitFor = false);  // -1 nothing, 0 reading, 1 swapped, 2 failed
     void reset();
     void forget(const std::string& name);  // its file is another one now: the next ask reads it again
@@ -220,6 +221,12 @@ private:
         std::vector<std::pair<float, int>> sounds;
         int additive = 0;
         float dur = 0, loop = -1, enters = 0, exits = 0;
+        float leaves = 0;  // it starts to leave this long before the end, when that is earlier than its blend needs
+        // How much of it is left at this time as it leaves, 1 to 0. least: the shortest blend accepted.
+        float left(float t, float least) const {
+            const float out = std::max(exits, least);
+            return loop >= 0 ? 1.f : std::clamp((dur - t - std::max(0.f, leaves - out)) / out, 0.f, 1.f);
+        }
         std::vector<std::vector<Bone>> q;
         // knife: the free hand, out of view, is somewhere else in the next pose; there is nothing between the two to show
         size_t jump = 0;
@@ -273,6 +280,7 @@ private:
     // piece the skin attaches to the weapon, such as the RGX counter
     struct Extra {
         std::string point;
+        int option = 0, options = 0;  // one of several for the same place; options 0: it always shows
         Bone local;
         Model m;
         std::string action;
@@ -473,6 +481,7 @@ private:
     std::future<std::shared_ptr<Item>> reading_;
     std::string requestedName_;
     std::wstring requestedFile_, requestedSkin_;
+    unsigned requestedSide_ = 0, side_ = 0;
     ID3D11Device* dev_ = nullptr;
     bool other_ = false;  // request made during another read
     void launch();

@@ -34,12 +34,13 @@ void Weapon::launch() {
     });
 }
 
-void Weapon::ask(Renderer& v, const std::string& name, const std::wstring& file, const std::wstring& skin) {
+void Weapon::ask(Renderer& v, const std::string& name, const std::wstring& file, const std::wstring& skin, unsigned side) {
     tRequest_ = std::chrono::steady_clock::now();
     dev_ = v.dev();
     requestedName_ = name;
     requestedFile_ = file;
     requestedSkin_ = skin;
+    requestedSide_ = side;
     draw_ = Draw::Normal;
     leaving_ = item_ != nullptr;
     if (reading_.valid()) other_ = true;
@@ -80,6 +81,7 @@ int Weapon::receive(Sound& sound, std::string& error, bool waitFor) {
         putOut();
         if (item_) ammo_[item_->name] = {bullets, reserve};
         item_ = std::move(isNew);
+        side_ = requestedSide_;
         if (!retired_.empty()) {
             if (!silent) sound.muteAll();
             retired_.clear();

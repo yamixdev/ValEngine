@@ -44,6 +44,7 @@ namespace {
         t.weapon = env("VAL_WEAPON");
         t.swapTo = env("VAL_SWAP");
         t.skin = env("VAL_SKIN");
+        t.hasPieces = sscanf_s(env("VAL_PIECES").c_str(), "%u %u", &t.grip, &t.side) == 2;
         t.request = env("VAL_REQUEST");
         t.trace = env("VAL_TRACE");
         t.hands = env("VAL_HANDS");

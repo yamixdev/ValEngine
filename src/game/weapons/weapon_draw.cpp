@@ -615,7 +615,7 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
         for (const Extra& e : o.extras) attach(e.m, package(1), matrix(e.local) * placeOn(o.m, o.points, s.g, e.point) * s.world);
     }
     for (const Extra& e : package(1).extras)
-        if (!e.point.starts_with(names::kPiece)) {
+        if (!e.point.starts_with(names::kPiece) && (!e.options || int(side_ % unsigned(e.options)) == e.option)) {
             // extra skin pieces: attached to a bone or to a socket of the weapon
             const Model& a = model(1);
             Matrix p{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -986,7 +986,7 @@ void Weapon::poseOthers(float dt, const std::vector<Matrix>& arms, const std::ve
         if (const auto a = o.anims.find(acts); !action_.empty() && a != o.anims.end()) {
             const Anim& n = a->second;
             const float t = inLoop(n, tAction_), k = std::min(n.enters <= 0 ? 1.f : std::clamp(tAction_ / n.enters, 0.f, 1.f),
-                n.loop >= 0 ? 1.f : std::clamp((n.dur - t) / std::max(n.exits, .05f), 0.f, 1.f));
+                n.left(t, .05f));
             if (n.additive) add(o.m, r, &n, t, false, k);
             else {
                 const auto q = sample(n, t, false);
