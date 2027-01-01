@@ -44,6 +44,12 @@ static Reading probe(UINT32 loudness, float amplitude) {
         return r;
     }
     struct Unlock { IXAPO* effect; ~Unlock() { effect->UnlockForProcess(); } } unlock{effect.Get()};
+    ComPtr<IXAPOParameters> control;
+    if (FAILED(obj.As(&control))) return r;
+    FXMASTERINGLIMITER_PARAMETERS initial{};
+    control->GetParameters(&initial, sizeof initial);
+    control->SetParameters(&parameters, sizeof parameters);
+    std::printf("requested=%u initial=%u\n", loudness, initial.Loudness);
     alignas(16) std::array<float, frames * 2> data{}, output{};
     // Separate input and output buffers unless the effect requires in-place.
     XAPO_REGISTRATION_PROPERTIES* properties = nullptr;
@@ -81,7 +87,7 @@ int main() {
     ComPtr<IXAudio2> engine;
     if (FAILED(XAudio2Create(&engine))) { std::puts("XAudio2 engine unavailable"); return 77; }
     bool ok = true;
-    for (UINT32 loudness : {FXMASTERINGLIMITER_MIN_LOUDNESS, FXMASTERINGLIMITER_DEFAULT_LOUDNESS}) {
+    for (UINT32 loudness : {FXMASTERINGLIMITER_MIN_LOUDNESS, FXMASTERINGLIMITER_DEFAULT_LOUDNESS, FXMASTERINGLIMITER_MAX_LOUDNESS}) {
         for (float amplitude : {.05f, .20f, .50f, 1.f, 2.f}) {
             const Reading r = probe(loudness, amplitude);
             if (!r.available) { std::puts("Mastering XAPO unavailable"); return 77; }
