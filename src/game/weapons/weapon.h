@@ -8,6 +8,7 @@
 #include "game/weapons/penetration.h"
 #include "game/weapons/recoil.h"
 #include "game/weapons/effects.h"
+#include "game/weapons/viewmodel_scratch.h"
 #include <array>
 #include <chrono>
 #include <functional>
@@ -476,6 +477,19 @@ private:
     void launch();
     double readMs_ = 0;
     std::chrono::steady_clock::time_point tRequest_{};
+    struct DrawPart {
+        const Model* m;
+        const std::vector<MaterialCpu>* mat;
+        const Package* owner;
+        Matrix root;
+        const Hands* agent;  // drawn with its own textures and paints
+        BoneMatrices os{};
+
+        DrawPart(const Model* model, const std::vector<MaterialCpu>* materials, const Package* package,
+            const Matrix& where, const Hands* hands = nullptr)
+            : m(model), mat(materials), owner(package), root(where), agent(hands) {}
+    };
+    ViewmodelScratch<DrawPart> drawScratch_;
     Painter pi_;
     P<ID3D11VertexShader> vsM_;
     P<ID3D11PixelShader> psM_;

@@ -262,7 +262,8 @@ void Weapon::drawAir(Renderer& v, const Camera& cam, const Light& light, const V
     pi_.originals.frame(v.ctx(), q);
     pi_.originals.scene(v.copyScene());
     ID3D11ShaderResourceView *z = nullptr, *mk = nullptr;
-    v.copyDepth(z, mk);
+    // draw() only makes batches (including ball paints) for nonempty particle lists.
+    if (viewmodelNeedsDepthSnapshot(false, flying_.particles() != 0)) v.copyDepth(z, mk);
     pi_.originals.depth(z, mk);
     flying_.draw(v, pi_.originals, cam);
     pi_.originals.depth(nullptr, nullptr);
@@ -317,15 +318,8 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
     qp.sunColor = Vec3{1, .9f, .75f} * (light.sun * (.2f + .8f * sunVisible));
     qp.reflection = item_->base->reflection.Get();
     pi_.originals.frame(x, qp);
-    struct Part {
-        const Model* m;
-        BoneMatrices os;
-        const std::vector<MaterialCpu>* mat;
-        const Package* owner;
-        Matrix root;
-        const Hands* agent = nullptr;  // drawn with its own textures and paints
-    };
-    std::vector<Part> parts;
+    auto scratch = drawScratch_.acquire();
+    auto& parts = scratch.parts();
     parts.reserve(16);
     Matrix sight{};
     const Model* mSight = nullptr;
@@ -508,28 +502,25 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
         if (im == 0 && display_) continue;
         if (im == 0 && hands) {
             const auto& g = handsPose_.of(*hands, model(0), gb, worldB, dtFx_);
-            BoneMatrices os{};
+            auto& os = parts.emplace_back(&hands->model, &hands->mat, nullptr, worldB, hands.get()).os;
             for (size_t i = 0; i < g.size(); i++) os[i] = hands->model.inverse[i] * g[i] * worldB;
-            parts.push_back({&hands->model, os, &hands->mat, nullptr, worldB, hands.get()});
             continue;
         }
         const Model& m = model(im);
-        BoneMatrices os{};
         if (im == 2 && (oMagazine < 0 || !package(2).hasMagazine || !shownMagazine_)) break;
-        if (im == 2) os[0] = gCommon[size_t(oMagazine)] * worldA;
+        // each piece has its own local space, as in the game: materials that measure distance (Ayakashi materialization) count
+        // from it
+        const Matrix root = im == 2 ? gCommon[size_t(oMagazine)] * worldA : im ? worldA : worldB;
+        auto& os = parts.emplace_back(&m, &package(im).mat, &package(im), root).os;
+        if (im == 2) os[0] = root;
         else {
             const auto& g = im ? ga : gb;
             for (size_t i = 0; i < g.size(); i++) os[i] = m.inverse[i] * g[i] * (im ? worldA : worldB);
         }
-        // each piece has its own local space, as in the game: materials that measure distance (Ayakashi materialization) count
-        // from it
-        parts.push_back({&m, os, &package(im).mat, &package(im), im == 2 ? os[0] : im ? worldA : worldB});
     }
     const Ammo& mu = package(1).mun;
     auto attach = [&](const Model& m, const Package& p, const Matrix& where) {
-        BoneMatrices os{};
-        os[0] = where;
-        parts.push_back({&m, os, &p.mat, &p, where});
+        parts.emplace_back(&m, &p.mat, &p, where).os[0] = where;
     };
     if (const int o = model(1).bone("Magazine_Extra"); o >= 0 && mu.hasSecond && shownHold_ && (mu.second == 1 || reloading()))
         attach(mu.seg, package(1), gCommon[size_t(o)] * worldA);
@@ -548,13 +539,12 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
         // attachment with its own bones: those with the same name follow the weapon
         const Model& m = package(1).joined;
         std::vector<Matrix> g(m.names.size());
-        BoneMatrices os{};
+        auto& os = parts.emplace_back(&m, &package(1).mat, &package(1), worldA).os;
         for (size_t i = 0; i < g.size(); i++) {
             const int o = model(1).bone(m.names[i].c_str());
             g[i] = o >= 0 ? ga[size_t(o)] : m.parents[i] < 0 ? matrix(m.base[i]) : matrix(m.base[i]) * g[size_t(m.parents[i])];
             os[i] = m.inverse[i] * g[i] * worldA;
         }
-        parts.push_back({&m, os, &package(1).mat, &package(1), worldA});
     }
     poseOthers(dtFx_, gb, ga, worldB);
     if (display_)
@@ -574,9 +564,8 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
     for (size_t i = 0; i < others_.size(); i++) {
         const Other& o = package(1).others[i];
         const OtherState& s = others_[i];
-        BoneMatrices os{};
+        auto& os = parts.emplace_back(&o.m, &package(1).mat, &package(1), s.world).os;
         for (size_t k = 0; k < s.g.size() && k < os.size(); k++) os[k] = o.m.inverse[k] * s.g[k] * s.world;
-        parts.push_back({&o.m, os, &package(1).mat, &package(1), s.world});
         for (const Extra& e : o.extras) attach(e.m, package(1), matrix(e.local) * placeOn(o.m, o.points, s.g, e.point) * s.world);
     }
     for (const Extra& e : package(1).extras)
@@ -592,12 +581,12 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
                             p = matrix(k.local) * ga[size_t(q2)];
                             break;
                         }
-            BoneMatrices os{};
             const Matrix root = matrix(e.local) * p * worldA;
+            // character with its own bones: only appears during its action
+            if (!e.action.empty() && (action_ != e.action || tAction_ >= e.dur)) continue;
+            auto& os = parts.emplace_back(&e.m, &package(1).mat, &package(1), root).os;
             os[0] = root;
             if (!e.action.empty()) {
-                // character with its own bones: only appears during its action
-                if (action_ != e.action || tAction_ >= e.dur) continue;
                 const float f = tAction_ / std::max(e.dur, 1e-3f) * float(e.q.size() - 1);
                 const size_t i0 = std::min(size_t(f), e.q.size() - 1), i1 = std::min(i0 + 1, e.q.size() - 1);
                 std::vector<Bone> q(e.m.names.size());
@@ -605,7 +594,6 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
                 const auto g = globals(e.m, q);
                 for (size_t i = 0; i < g.size() && i < os.size(); i++) os[i] = e.m.inverse[i] * g[i] * root;
             }
-            parts.push_back({&e.m, os, &package(1).mat, &package(1), root});
         }
     bool muted = false;
     Matrix barrelPiece{};
@@ -622,17 +610,15 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
             barrelPiece = g[size_t(k)] * mp;
             hasBarrel = true;
         }
-        BoneMatrices os{};
+        auto& os = parts.emplace_back(&p.m, aim_ > .5f && p.hasScopeFrame ? &owner->noGlass : &owner->mat, owner, mp).os;
         for (size_t i = 0; i < g.size(); i++) os[i] = p.m.inverse[i] * g[i] * mp;
-        parts.push_back({&p.m, os, aim_ > .5f && p.hasScopeFrame ? &owner->noGlass : &owner->mat, owner, mp});
         const std::string mine = p.type ? names::kPiece1Prefix : names::kPiece0Prefix;
         for (const Extra& x1 : owner->extras)
             if (x1.point.starts_with(mine)) {
                 // outline of the sight and of the silencer
                 const int b = p.m.bone(x1.point.c_str() + mine.size());
-                BoneMatrices o1{};
-                o1[0] = matrix(x1.local) * (b >= 0 ? g[size_t(b)] * mp : mp);
-                parts.push_back({&x1.m, o1, &owner->mat, owner, o1[0]});
+                const Matrix root = matrix(x1.local) * (b >= 0 ? g[size_t(b)] * mp : mp);
+                parts.emplace_back(&x1.m, &owner->mat, owner, root).os[0] = root;
             }
         if (p.type == 0) {
             sight = mp;
@@ -658,27 +644,24 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
     if (item_->skinPack) item_->skinPack->fx.killed = match.total;
     if (item_->skinPack) item_->skinPack->fx.dress(item_->skinPack->mat.size(), item_->acting ? std::string() : action_, tAction_, shotAnim_, tShot_);
     if (ofLens) {
-        BoneMatrices os{};
-        os[0] = mLens;
         parts.clear();
-        parts.push_back({&ofLens->scopeFrame, os, &owner->mat, owner, mLens});
+        parts.emplace_back(&ofLens->scopeFrame, &owner->mat, owner, mLens).os[0] = mLens;
     }
     if (const Package& p = package(1); unseen_ < 4 && !inLens) {
-        BoneMatrices os{};
-        for (Matrix& m : os) m = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, worldA[12], worldA[13], worldA[14], 1};
         const Piece* l = lens();
         if (const Model* m = unseen_ == 0 ? &p.mun.released[0].m : unseen_ == 1 ? &p.mun.bullet : unseen_ == 2 ? &p.mun.seg : l
             ? &l->scopeFrame : nullptr)
-            parts.push_back({m, os, unseen_ < 3 ? &p.mat : &owner->mat, unseen_ < 3 ? &p : owner, worldA});
+            for (Matrix& b : parts.emplace_back(m, unseen_ < 3 ? &p.mat : &owner->mat, unseen_ < 3 ? &p : owner, worldA).os)
+                b = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, worldA[12], worldA[13], worldA[14], 1};
         unseen_++;
     }
-    const auto swapOf = [](const Part& p) { return p.agent || p.owner->fx.wears.empty() ? nullptr : &p.owner->fx.wears; };
-    const auto drawPart = [&](const Part& p, const int* priority) {
+    const auto swapOf = [](const DrawPart& p) { return p.agent || p.owner->fx.wears.empty() ? nullptr : &p.owner->fx.wears; };
+    const auto drawPart = [&](const DrawPart& p, const int* priority) {
         pi_.originals.mark = p.agent || p.m == &model(0) ? Paints::kHands : Paints::kWeapon;
         pi_.draw(x, *p.m, p.os, *p.mat, p.agent ? p.agent->tex : p.owner->tex, p.agent ? p.agent->pin : p.owner->pin, p.root,
             priority != nullptr, swapOf(p), priority);
     };
-    for (const Part& p : parts) drawPart(p, nullptr);
+    for (const DrawPart& p : parts) drawPart(p, nullptr);
     // Effects of the skin or of the weapon. Each one is attached to a named bone or socket.
     const Particles::WhereIs where = [&](const std::string& request, Matrix& m) {
         std::string n = request;
@@ -876,23 +859,26 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
     if (!inLens) fx_.warm(x, pi_.originals);
     // The transparent parts and the effects go in one queue.
     std::vector<Particles::Layer> layers;
-    for (const Part& p : parts) {
+    for (size_t i = 0; i < parts.size(); ++i) {
+        const DrawPart& p = parts[i];
         std::map<int, bool> levels;
         Painter::priorities(*p.m, *p.mat, p.agent ? p.agent->pin : p.owner->pin, swapOf(p), levels);
         const Vec3 away = ::transformPoint((p.m->smallest + p.m->largest) * .5f, p.root) - cam.eye;
         for (const auto& [level, bends] : levels)
-            layers.push_back({level, std::sqrt(dot(away, away)), bends, [&drawPart, &p, priority = level] { drawPart(p, &priority); }});
+            layers.push_back({level, std::sqrt(dot(away, away)), bends, [&drawPart, &parts, i, priority = level] { drawPart(parts[i], &priority); }});
     }
     std::stable_sort(layers.begin(), layers.end(), [](const auto& a, const auto& b) { return a.priority < b.priority; });
+    // Keep the scene copy: this shared image is also observable by later opaque/warm-up draws before their next copy.
     pi_.originals.scene(inLens ? nullptr : v.copyScene());
-    if (!inLens) {
-        ID3D11ShaderResourceView *z = nullptr, *mk = nullptr;
-        v.copyDepth(z, mk);
-        pi_.originals.depth(z, mk);
-    }
     // the ones of a knife are made for the view of the hands: on display they would cover it
     const bool bare = display_ && num().knife.exists;
-    if (!noEffects && !inLens && !bare) fx_.draw(v, pi_.originals, cam, layers);
+    const bool drawFx = !noEffects && !inLens && !bare;
+    if (!inLens) {
+        ID3D11ShaderResourceView *z = nullptr, *mk = nullptr;
+        if (viewmodelNeedsDepthSnapshot(!layers.empty(), drawFx && fx_.particles() != 0)) v.copyDepth(z, mk);
+        pi_.originals.depth(z, mk);
+    }
+    if (drawFx) fx_.draw(v, pi_.originals, cam, layers);
     else for (const Particles::Layer& l : layers) l.draw();
     pi_.originals.depth(nullptr, nullptr);
     if (ofLens)
