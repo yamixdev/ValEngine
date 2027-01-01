@@ -228,12 +228,14 @@ void App::hudInfo() {
     if (!gameHud.art.ready()) return;
     gameHud.art.begin(screenSize());
     const auto whole = [](float v) { return std::to_string(int(std::lround(v))); };
-    const auto ms = [](double v) {
+    const auto fps = [&](std::optional<double> v) { return v ? whole(float(*v)) : std::string("n/a"); };
+    const auto ms = [](std::optional<double> v) {
+        if (!v) return std::string("n/a");
         char b[24];
-        std::snprintf(b, sizeof b, "%.1fms", v);
+        std::snprintf(b, sizeof b, "%.1fms", *v);
         return std::string(b);
     };
-    std::vector<std::pair<std::string, std::string>> stats{{"Client FPS", whole(averageFps)}, {"1% Low", whole(worstFps)},
+    std::vector<std::pair<std::string, std::string>> stats{{"Client FPS", fps(averageFps)}, {"1% Low", fps(worstFps)},
         {"CPU (Game) Time", ms(cost.game)}, {"CPU (Render) Time", ms(cost.render)}, {"GPU Render Time", ms(cost.gpu)},
         {"Used Physical Memory", whole(memoryMb) + "MB"}, {"Speed", whole(horizontalSpeed(player))}};
     if (updateReady()) stats.push_back({"New version", "Esc"});

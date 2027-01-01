@@ -267,7 +267,7 @@ switch ($Command) {
         if (!$Folder) { throw 'Say the folder for the results.' }
         if (!(Test-Path $copy)) { Update-Copy }
         $Folder = (New-Item -ItemType Directory -Force $Folder).FullName
-        Remove-Item "$Folder\*.bmp", "$Folder\*.png", "$Folder\measurement.txt" -ErrorAction SilentlyContinue
+        Remove-Item "$Folder\*.bmp", "$Folder\*.png", "$Folder\measurement.txt", "$Folder\frame_times.csv", "$Folder\gpu_times.csv" -ErrorAction SilentlyContinue
         $p = Start-Process $exe "--test `"$Folder`" $Fps $Menu `"$copy\$Map.map`"" -PassThru
         if (!$p.WaitForExit($Timeout * 1000)) { $p.Kill(); 'ERROR it took too long and was closed' }
         Add-Type -AssemblyName System.Drawing

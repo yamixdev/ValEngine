@@ -70,7 +70,8 @@ public:
     ID3D11ShaderResourceView* readDepth(bool read);  // on: the depth becomes read-only and can be queried in the shader
     // The shape of what is seen of the world, which is not always the one of its pixels.
     float aspect() const { return stretchesWorld_ ? screenWidth() / std::max(screenHeight(), 1.f) : windowWidth() / std::max(windowHeight(), 1.f); }
-    bool present(bool vsync);
+    void toWindow();  // final stretch blit; can be timed separately from the swap
+    bool present(bool vsync, bool compose = true);
     bool saveBmp(const std::wstring& file);
     ID3D11Device* dev() const { return dev_.Get(); }
     ID3D11DeviceContext* ctx() const { return ctx_.Get(); }
@@ -79,7 +80,6 @@ private:
     template <class T> using P = Microsoft::WRL::ComPtr<T>;
     bool createTargets();
     void renew(bool isNewWindow);  // the images, after a size changed
-    void toWindow();
     void flash(float exposure);
     void wholeScreen(ID3D11PixelShader* ps, ID3D11RenderTargetView* target, ID3D11ShaderResourceView* a,
         ID3D11ShaderResourceView* b, float exposure, const float* color = nullptr, float time = 0, float cover = 1);

@@ -233,26 +233,51 @@ void App::startClock() {
 }
 
 void App::advanceClock() {
+    // Scenario time preserves fixed-step replay and the existing simulation clamp.
     time = test.fixedStep > 0 ? previousTime + test.fixedStep : now();
     frameGap = time - previousTime;
     dt = float(std::min(frameGap, 0.1));
     previousTime = time;
     measures.frames++;
-    durations.push_back(dt);
-    if (time - startTime > 1) measures.longestFrame = std::max(measures.longestFrame, dt * 1000);
-    if (time - infoAt < 0.5) return;
-    float sum = 0;
-    for (float x : durations) sum += x;
-    std::sort(durations.begin(), durations.end());
-    averageFps = durations.size() / sum;
-    worstFps = 1 / durations[size_t(durations.size() * .99)];
-    const double n = double(durations.size());
-    cost = {costSum.game / n, costSum.render / n, costSum.gpu / n};
-    costSum = {};
+    currentTiming.warmed = elapsed() > 1;
+    currentTiming.simMs = dt * 1000.0;
+}
+
+void App::receiveGpu(const GpuSample& sample) {
+    gpuWindow.add(sample);
+    if (test.on) testGpu.push_back(sample);
+}
+
+void App::updateFrameStats(double limiterMs) {
+    const double currentStart = now();
+    if (const auto sample = completedInterval(currentTiming, frameStart, currentStart, limiterMs)) {
+        timingWindow.push_back(*sample);
+        if (test.on) testFrames.push_back(*sample);
+    }
+    frameStart = currentStart;
+    currentTiming = {};
+    currentTiming.id = ++frameId;
+    for (const auto& sample : gpuTimer.poll(renderer.ctx(), frameId)) receiveGpu(sample);
+    if (frameStart - infoAt < .5) return;
+    const auto stats = frameDistribution(timingWindow);
+    averageFps = stats.fps();
+    worstFps = stats.lowFps();
+    double game = 0, render = 0;
+    for (const auto& frame : timingWindow) {
+        game += frame.gameMs + frame.uiMs;
+        render += frame.renderMs;
+    }
+    cost = {};
+    if (!timingWindow.empty()) {
+        cost.game = game / timingWindow.size();
+        cost.render = render / timingWindow.size();
+    }
+    cost.gpu = gpuWindow.average();
+    gpuWindow = {};
     PROCESS_MEMORY_COUNTERS memory{};
     if (GetProcessMemoryInfo(GetCurrentProcess(), &memory, sizeof memory)) memoryMb = float(memory.WorkingSetSize) / (1024 * 1024);
-    durations.clear();
-    infoAt = time;
+    timingWindow.clear();
+    infoAt = frameStart;
 }
 
 void App::showScreen() {
@@ -277,8 +302,9 @@ void App::beginInterface() {
 
 bool App::frame() {
     // The deadline already includes the time spent in Present on the preceding frame.
+    const double beforeLimiter = now();
     limiter.waitFor(ui.menuOpen ? settings.menuFps : settings.gameFps);
-    frameStart = now();
+    updateFrameStats((now() - beforeLimiter) * 1000);
     MSG m;
     while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
         TranslateMessage(&m);
@@ -343,6 +369,7 @@ bool App::frame() {
     menuSounds();
     if (test.on) testSound();
 
+    const double uiStart = now();
     beginInterface();
     if (test.on) testClicks();
     ImGui::NewFrame();
@@ -357,20 +384,24 @@ bool App::frame() {
     if (rhythm) rhythm->buildCanvas();
     ImGui::Render();
     const double drawStart = now();
-    gpuTimer.begin(renderer.dev(), renderer.ctx());
+    if (const auto missed = gpuTimer.begin(renderer.dev(), renderer.ctx(), frameId, currentTiming.warmed)) receiveGpu(*missed);
     renderWorld(isPlaying);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    renderer.toWindow();  // include the final stretch blit in the render sample
     gpuTimer.end(renderer.ctx());
     measures.drawMs = (now() - drawStart) * 1000;
-    costSum.game += (drawStart - frameStart) * 1000;
-    costSum.render += measures.drawMs;
-    costSum.gpu += gpuTimer.ms();
+    currentTiming.gameMs = (uiStart - frameStart) * 1000;
+    currentTiming.uiMs = (drawStart - uiStart) * 1000;
+    currentTiming.renderMs = measures.drawMs;
     if (test.on) {
         testMatch();
         testStrip();
         testFinish();
     }
-    if (renderer.present(settings.vsync > 0)) return true;
+    const double presentStart = now();
+    const bool presented = renderer.present(settings.vsync > 0, false);
+    currentTiming.presentMs = (now() - presentStart) * 1000;
+    if (presented) return true;
     message(renderer.error(), "Video error", MB_ICONERROR);
     return false;
 }

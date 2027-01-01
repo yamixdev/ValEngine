@@ -454,8 +454,8 @@ void Renderer::toWindow() {
     ctx_->PSSetShaderResources(0, 1, &nothing);
 }
 
-bool Renderer::present(bool vsync) {
-    toWindow();
+bool Renderer::present(bool vsync, bool compose) {
+    if (compose) toWindow();
     return !failed(sc_->Present(vsync ? 1 : 0, (!vsync && tearing_) ? DXGI_PRESENT_ALLOW_TEARING : 0), "Present");
 }
 

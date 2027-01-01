@@ -78,6 +78,29 @@ folder. It is `ValEngine.exe --test <folder> <fps> <menu> [map]` underneath. The
 
 `chat.txt`, in the folder of the results, has what the chat said.
 
+## Frame timing (schema 2)
+
+`measurement.txt` keeps its existing field names, with additional `timing_schema 2` fields. `measured` and `worst1%` are based on
+actual wall-clock start-to-start intervals over the whole run (mean FPS and reciprocal nearest-rank p99, respectively), not on `VAL_DT`.
+`longest_frame_ms` is the maximum interval for frames starting after one second of **scenario** time. All `wall_*` measurements are
+unclamped; `warm_wall_*` and the other `warm_*` fields omit frames started during that first scenario second. A fixed `VAL_DT` still
+controls the scenario exactly as before; it can change which frames enter the warm window, and is for functional repeats rather than a
+performance baseline. `n/a` means no valid sample existed. `draw_cpu_ms` remains the latest render CPU timing, now including the final
+stretch blit. `calls`/`pieces` remain the scene counters, not a count of all renderer passes or unique objects.
+
+`frame_times.csv` contains the frame ID, warm flag, raw wall interval, clamped simulation step, CPU game/input, UI build, render submit
+(including the stretch blit), Present call and **next** limiter wait. The measured interval starts before message processing and ends at
+the next frame's start after the limiter. There is no interval for the final rendered frame because there is no subsequent start; the
+final screenshot and output writing do not count as an interval. `VAL_STRIP` captures during the run, so such intervals can include a
+blocking readback; use an ordinary run without it or `VAL_TRACE` for performance comparisons. CPU and GPU stages overlap: do not add them.
+
+`gpu_times.csv` has one result per attempted frame, with original and observed frame IDs and status. Queries are polled at the next frame
+starts without flushing/waiting, so delayed results still belong to the frame that issued them. The final pending snapshot says which
+queries were not observed ready at the cutoff; it is not a GPU stall or zero. `unavailable` means no free slot/device, `failed` means a
+query API failed, `disjoint` means timestamp clock invalidation, and `invalid` means an unusable frequency/order. Only `valid` samples
+participate in timing distributions. This GPU scope covers submitted world/UI/final stretch commands, not display scanout or every earlier
+GPU upload. CPU Present is measured separately. Both CSV files are written at the end, not during measured intervals.
+
 ## Study commands
 
 The extractor also has commands that show what is in the game files, in `tools/extractor/Study/StudyCommands.cs`. `tools/study` makes

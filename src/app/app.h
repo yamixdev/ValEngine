@@ -575,21 +575,27 @@ private:
     Limiter limiter;
     double time = 0, startTime = 0, previousTime = 0, stepTime = 0;  // stepTime: time still to simulate
     float dt = 0;
-    std::vector<float> durations;
-    float averageFps = 0, worstFps = 0;
-    double infoAt = 0;
-
-    // Milliseconds of each part of the frame, and the memory of the program. The screen shows the average of the last half second.
-    struct FrameCost { double game = 0, render = 0, gpu = 0; } costSum, cost;
-    double frameStart = 0;
+    std::vector<FrameTiming> timingWindow, testFrames;
+    std::vector<GpuSample> testGpu;
+    FrameTiming currentTiming;
+    std::optional<double> averageFps, worstFps;
+    double infoAt = 0, frameStart = 0;
+    uint64_t frameId = 0;
+    // A wall-clock HUD window. CPU stage averages use completed frame intervals;
+    // GPU averages use only query results received in this window.
+    struct FrameCost { std::optional<double> game, render, gpu; } cost;
+    GpuTotals gpuWindow;
     float memoryMb = 0;
     GpuTimer gpuTimer;
+    void receiveGpu(const GpuSample& sample);
+    void updateFrameStats(double limiterMs);
+    void writeFrameTimings(std::ostream& report);
 
     // Measured by the test
     struct Measures {
         long frames = 0;
         int maxVoices = 0, swaps = 0, shotsAgainst = 0;
-        float soundPeak = 0, peakSpeed = 0, longestFrame = 0, damageTaken = 0;
+        float soundPeak = 0, peakSpeed = 0, damageTaken = 0;
         double drawMs = 0, stepMs = 0, pointsMs = 0, openingMs = 0;  // opening: from the call until the place can be played
         Vec3 handMin{1e9f, 1e9f, 1e9f}, handMax{-1e9f, -1e9f, -1e9f};
     } measures;

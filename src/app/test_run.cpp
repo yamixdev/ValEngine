@@ -244,6 +244,72 @@ void App::testStrip() {
     if (done == when.size()) test.time = 0;
 }
 
+namespace {
+std::string timingValue(std::optional<double> value) {
+    if (!value) return "n/a";
+    std::ostringstream s;
+    s.precision(9);
+    s << *value;
+    return s.str();
+}
+
+void appendDistribution(std::ostream& out, const std::string& prefix, const TimingDistribution& stats) {
+    out << ' ' << prefix << "samples " << stats.count
+        << ' ' << prefix << "avg_ms " << timingValue(stats.average())
+        << ' ' << prefix << "p50_ms " << timingValue(stats.p50)
+        << ' ' << prefix << "p95_ms " << timingValue(stats.p95)
+        << ' ' << prefix << "p99_ms " << timingValue(stats.p99)
+        << ' ' << prefix << "max_ms " << timingValue(stats.max);
+}
+}
+
+void App::writeFrameTimings(std::ostream& out) {
+    // No GPU readback, forced flush or wait here. A missing query is still pending at the cutoff.
+    // testStrip may already have captured an image, so do not poll after it.
+    for (const auto& pending : gpuTimer.pending(frameId)) testGpu.push_back(pending);
+    out << " timing_schema 2 fixed_sim " << (test.fixedStep > 0) << " final_frame_id " << frameId;
+    for (const bool warmed : {false, true}) {
+        const std::string prefix = warmed ? "warm_" : "";
+        const auto wall = frameDistribution(testFrames, warmed);
+        appendDistribution(out, prefix + "wall_", wall);
+        out << ' ' << prefix << "wall_over_16_7ms " << wall.over16 << ' ' << prefix << "wall_over_33_3ms " << wall.over33
+            << ' ' << prefix << "wall_over_100ms " << wall.over100;
+        const auto stage = [&](const char* name, double FrameTiming::*field) {
+            std::vector<double> samples;
+            samples.reserve(testFrames.size());
+            for (const auto& f : testFrames) if (!warmed || f.warmed) samples.push_back(f.*field);
+            appendDistribution(out, prefix + name + '_', distribution(std::move(samples)));
+        };
+        stage("sim", &FrameTiming::simMs);
+        stage("game_cpu", &FrameTiming::gameMs);
+        stage("ui_cpu", &FrameTiming::uiMs);
+        stage("render_cpu", &FrameTiming::renderMs);
+        stage("present_cpu", &FrameTiming::presentMs);
+        stage("limiter", &FrameTiming::limiterMs);
+        GpuTotals gpu;
+        std::vector<double> valid;
+        for (const auto& s : testGpu) if (!warmed || s.warmed) {
+            gpu.add(s);
+            if (s.status == GpuStatus::Valid && s.ms) valid.push_back(*s.ms);
+        }
+        appendDistribution(out, prefix + "gpu_", distribution(std::move(valid)));
+        for (size_t i = 0; i < size_t(GpuStatus::Count); ++i)
+            out << ' ' << prefix << "gpu_" << gpuStatusName(GpuStatus(i)) << ' ' << gpu.counts[i];
+    }
+    out << '\n';
+    std::ofstream frames(test.folder / L"frame_times.csv");
+    frames.precision(12);
+    frames << "frame_id,warmed,wall_ms,sim_ms,game_cpu_ms,ui_cpu_ms,render_cpu_ms,present_cpu_ms,next_limiter_ms\n";
+    for (const auto& f : testFrames)
+        frames << f.id << ',' << f.warmed << ',' << f.wallMs << ',' << f.simMs << ',' << f.gameMs << ',' << f.uiMs
+            << ',' << f.renderMs << ',' << f.presentMs << ',' << f.limiterMs << '\n';
+    std::sort(testGpu.begin(), testGpu.end(), [](const GpuSample& a, const GpuSample& b) { return a.frame < b.frame; });
+    std::ofstream gpu(test.folder / L"gpu_times.csv");
+    gpu << "frame_id,observed_at_frame_id,warmed,status,gpu_ms\n";
+    for (const auto& s : testGpu)
+        gpu << s.frame << ',' << s.observedAt << ',' << s.warmed << ',' << gpuStatusName(s.status) << ',' << timingValue(s.ms) << '\n';
+}
+
 void App::testFinish() {
     Vec3 &handMin = measures.handMin, &handMax = measures.handMax;
     if (elapsed() > 1.8 && weapon.ready()) {
@@ -274,8 +340,10 @@ void App::testFinish() {
     std::ofstream(test.folder / L"menu.txt") << "sounds " << cuesSaid << "peak " << menuPeak << "\n";
     const bool didSave = renderer.saveBmp((test.folder / L"capture.bmp").wstring());
     std::ofstream(test.folder / L"effects.txt") << (hand == 2 ? knife : weapon).effectsList() << "--- impacts\n" << impacts.list();
-    std::ofstream(test.folder / L"measurement.txt") << "limit " << test.fps << " measured " << measures.frames / (elapsed()) << " worst1% "
-        << worstFps << " speed " << measures.peakSpeed << " bot_head " << (bots.list.empty() ? 0.f : bots.head(bots.list[0]))
+    const auto wall = frameDistribution(testFrames), warm = frameDistribution(testFrames, true);
+    std::ofstream report(test.folder / L"measurement.txt");
+    report << "limit " << test.fps << " measured " << timingValue(wall.fps()) << " worst1% "
+        << timingValue(wall.lowFps()) << " speed " << measures.peakSpeed << " bot_head " << (bots.list.empty() ? 0.f : bots.head(bots.list[0]))
         << " swap_ms " << weapon.readMs() << " impacts " << impacts.isReady() << " \"" << impactsError << "\" marks "
         << impacts.count() << " surface " << impacts.lastSurface << " deviation " << impacts.deviation << " table "
         << impacts.lastTable << " yaw " << yaw * 57.2957795f << " hand " << hand << " height " << player.height << " aiming "
@@ -287,12 +355,13 @@ void App::testFinish() {
         << weapon.liveEffects() << " particles " << weapon.liveParticles() << " swings " << knife.swings << " knife "
         << (knife.ready() ? "ok" : knifeError) << " action " << (hand == 2 ? knife : weapon).currentAction() << " target "
         << weapon.target_[0] << ' ' << weapon.target_[1] << ' ' << weapon.target_[2] << " swaps " << measures.swaps
-        << " longest_frame_ms " << measures.longestFrame << " skin " << (skinInUse[wantedWeapon].empty() ? "standard"
+        << " longest_frame_ms " << timingValue(warm.max) << " skin " << (skinInUse[wantedWeapon].empty() ? "standard"
         : skinInUse[wantedWeapon]) << " notice " << weaponNotice << " sound " << (hasSound ? "ok" : soundError)
         << " final_voices " << sound.sounding() << " voices " << measures.maxVoices << " peak " << measures.soundPeak << " collision "
         << level.world().triangles() << " bots " << (botRenderer.isReady() ? "ok" : botsError) << " points " << bots.points()
         << " opening_ms " << measures.openingMs << " points_ms " << measures.pointsMs << " kills " << scoreboard.kills << " hits " << scoreboard.hits << " head "
         << scoreboard.head << " bot_shots " << scoreboard.shots << " against " << measures.shotsAgainst << " damage "
-        << measures.damageTaken << " deaths " << deaths << '\n';
+        << measures.damageTaken << " deaths " << deaths;
+    writeFrameTimings(report);
     ui.quit = true;
 }
