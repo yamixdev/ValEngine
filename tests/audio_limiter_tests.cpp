@@ -6,8 +6,6 @@
 #include <cstdio>
 #include <windows.h>
 #include <mmreg.h>
-#include <ks.h>
-#include <ksmedia.h>
 #include <wrl/client.h>
 #include <xaudio2.h>
 #include <xapo.h>
@@ -31,8 +29,10 @@ static Reading probe(UINT32 loudness, float amplitude) {
     format.Format = {WAVE_FORMAT_EXTENSIBLE, 2, 48000, 48000 * 8, 8, 32,
         sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)};
     format.Samples.wValidBitsPerSample = 32;
-    format.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
-    format.SubFormat = GUID{STATIC_KSDATAFORMAT_SUBTYPE_IEEE_FLOAT};
+    format.dwChannelMask = 3;  // front left | front right (WAVEFORMATEXTENSIBLE)
+    // KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, the WAVE_FORMAT_IEEE_FLOAT subtype GUID.
+    // Avoid mixing kernel streaming and COM headers in the standalone client.
+    format.SubFormat = {WAVE_FORMAT_IEEE_FLOAT, 0, 0x0010, {0x80, 0, 0, 0xaa, 0, 0x38, 0x9b, 0x71}};
     if (FAILED(effect->IsInputFormatSupported(&format.Format, &format.Format, nullptr))
         || FAILED(effect->IsOutputFormatSupported(&format.Format, &format.Format, nullptr))) {
         std::puts("Mastering XAPO does not support stereo float32");
