@@ -107,11 +107,13 @@ private:
     void connectImpacts();
     void connectSurfaces();
     void readStatsFile();
+    void forgetWeaponFiles(const std::string& name);
     SkinCatalog& skinCatalogOf(const std::string& name);
     const std::vector<Skin>& skinsOf(const std::string& name);
     const Skin* findSkin(const std::string& name, const std::string& color);
     std::filesystem::path weaponFile(const std::string& name) const { return dataFolder / (name + ".weapon"); }
     friend class Setup;
+    friend struct LoadoutIntegrationTest;
     bool setup();  // setup.cpp
     std::string reading() const;  // what is still being read; empty: nothing
     std::string readingLine() const;  // the two things that may be going on, as the screen says them
@@ -396,6 +398,7 @@ private:
     struct Request {
         std::string weapon, color, skinName;
         bool reading = false, take = true;
+        bool readingSkin = false;  // the foreground reader is writing the skin, not the base and its catalog
     } request;
 
     std::string wantedWeapon = "Vandal", weaponNotice;

@@ -122,7 +122,7 @@ foreach(name val_update val_install)
 endforeach()
 target_link_libraries(val_update PUBLIC winhttp bcrypt)
 
-add_executable(ValEngine WIN32
+add_library(val_app OBJECT
   src/app/abilities.cpp
   src/app/app.cpp
   src/app/loading.cpp
@@ -156,7 +156,6 @@ add_executable(ValEngine WIN32
   src/app/menu/skin_pictures.cpp
   src/app/map_parts.cpp
   src/app/spike_play.cpp
-  src/app/main.cpp
   src/app/narration.cpp
   src/app/options.cpp
   src/app/refresher.cpp
@@ -169,9 +168,11 @@ add_executable(ValEngine WIN32
   src/app/simulation.cpp
   src/app/test_run.cpp
   src/app/updates.cpp
-  src/app/window.cpp
-  src/app/app.rc)
-target_link_libraries(ValEngine PRIVATE val_game val_update val_install imgui winmm)
+  src/app/window.cpp)
+target_link_libraries(val_app PUBLIC val_game val_update val_install imgui winmm)
+
+add_executable(ValEngine WIN32 src/app/main.cpp src/app/app.rc)
+target_link_libraries(ValEngine PRIVATE val_app)
 
 # What the player opens, next to the folder of the game.
 add_executable(launcher WIN32 src/launcher/main.cpp src/app/app.rc)
@@ -188,6 +189,17 @@ foreach(name abilities chat movement recoil bots crosshair rhythm light attack_d
   add_test(NAME ${name} COMMAND ${name}_tests)
   target_link_options(${name}_tests PRIVATE /STACK:8388608)  # they keep whole matches in main
 endforeach()
+# Exercise the real loadout and foreground reader, without a window or game files.
+# Its synthetic reader is visible only to this fixture, never to the product.
+add_executable(loadout_tests tests/loadout_tests.cpp)
+target_link_libraries(loadout_tests PRIVATE val_app)
+set(loadout_fixture "${CMAKE_BINARY_DIR}/loadout-fixture/$<CONFIG>")
+set_target_properties(loadout_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${loadout_fixture}")
+add_executable(fake_loadout_reader tests/fake_loadout_reader.cpp)
+set_target_properties(fake_loadout_reader PROPERTIES OUTPUT_NAME extractor RUNTIME_OUTPUT_DIRECTORY "${loadout_fixture}/extractor")
+add_dependencies(loadout_tests fake_loadout_reader)
+add_test(NAME loadout COMMAND loadout_tests)
+set_tests_properties(loadout PROPERTIES TIMEOUT 60)
 set_tests_properties(load_ownership PROPERTIES TIMEOUT 30)
 target_link_libraries(audio_mix_tests PRIVATE val_engine)
 # CPU-only glyph baking against real Windows fallback faces; no game data or window.

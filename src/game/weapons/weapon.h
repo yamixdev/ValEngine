@@ -29,6 +29,7 @@ struct Bullet {
 struct WeaponButtons { bool shoot = false, aim = false, reload = false, inspect = false, toggleAim = false, toggleScope = true; };
 
 class Weapon {
+    friend struct LoadoutIntegrationTest;
 public:
     bool init(Renderer& v, std::string& error);  // drawing resources; after this, request
     // Reads the weapon in the background; the current one stays in hand until the new one is ready. Empty skin: standard look.

@@ -34,6 +34,13 @@ bool App::isCurrent(const std::filesystem::path& p, const char* version) {
     return f.read(m, 4) && std::memcmp(m, version, 4) == 0;
 }
 
+// A descriptor can be rewritten at the same path. Drop only that weapon's cached objects
+// and restart its preview if it is the one currently on display.
+void App::forgetWeaponFiles(const std::string& n) {
+    for (Weapon* w : {&weapon, &knife, &showcase.weapon}) w->forget(n);
+    if (showcase.key.starts_with(n + '|')) showcase.key.clear();
+}
+
 SkinCatalog& App::skinCatalogOf(const std::string& n) {
     auto i = skins.find(n);
     if (i == skins.end()) i = skins.try_emplace(n, loadSkins(dataFolder / (n + ".skins"))).first;
@@ -87,8 +94,10 @@ void App::use(const std::string& n, const std::string& color, bool take) {
     if (!isCurrent(weaponFile(n))) args = {"weapons", textOf(dataFolder), n};
     else if (k && (!isCurrent(skinFile(dataFolder, *k), "TRAt")
         // chosen in the Collection, a skin that an update changed is read again first
-        || (!take && refreshes() && !refresher.wasTried(skinName(*k)) && DataVersions::current().isOld(dataFolder, skinName(*k)))))
+        || (!take && refreshes() && !refresher.wasTried(skinName(*k)) && DataVersions::current().isOld(dataFolder, skinName(*k))))) {
+        request.readingSkin = true;
         args = {"skin", textOf(skinFile(dataFolder, *k)), k->color, k->level};
+    }
     if (!args.empty()) {
         if (reader.init(args)) request.reading = true;
         else {
@@ -98,6 +107,8 @@ void App::use(const std::string& n, const std::string& color, bool take) {
         }
         return;
     }
+    // A real skin change ends the old roll even if the weapon is stowed or Standard was selected.
+    if (auto i = born.find(n); i != born.end() && i->second.color != request.color) born.erase(i);
     if (!take && n != kKnife && n != wantedWeapon) {
         // it wears it when it comes to the hand
         skinInUse[n] = request.color;
@@ -333,15 +344,23 @@ void App::pollReaders() {
     if (request.reading && isTime(readChecked, time, .1)) {
         const int r = reader.check();
         if (r == 1) {
-            skins.erase(request.weapon);
-            // it was read now, whatever its version says: a reader older than this program would make it be read forever
-            if (const Skin* k = findSkin(request.weapon, request.color); k && isCurrent(skinFile(dataFolder, *k), "TRAt")) refresher.tried(skinName(*k));
-            use(request.weapon, request.color, request.take);
-            if (request.reading) {
+            // Validate the file that THIS command was supposed to make. A base-only read may
+            // legitimately start a second, skin-only read; never drop or relaunch that process.
+            const Request done = request;
+            skins.erase(done.weapon);
+            const Skin* k = done.readingSkin ? findSkin(done.weapon, done.color) : nullptr;
+            const bool ready = done.readingSkin ? k && isCurrent(skinFile(dataFolder, *k), "TRAt")
+                                               : isCurrent(weaponFile(done.weapon));
+            if (!ready) {
                 weaponNotice = "The read finished without creating the file.";
                 request = {};
+            } else {
+                // Older readers can produce a valid skin without updating its version stamp.
+                if (k) refresher.tried(skinName(*k));
+                forgetWeaponFiles(done.weapon);
+                use(done.weapon, done.color, done.take);
             }
-        } else if (const Skin* k = r == 2 ? findSkin(request.weapon, request.color) : nullptr; k && isCurrent(weaponFile(request.weapon)) && isCurrent(skinFile(dataFolder, *k), "TRAt")) {
+        } else if (const Skin* k = r == 2 && request.readingSkin ? findSkin(request.weapon, request.color) : nullptr; k && isCurrent(weaponFile(request.weapon)) && isCurrent(skinFile(dataFolder, *k), "TRAt")) {
             refresher.tried(skinName(*k));
             use(request.weapon, std::string(request.color), request.take);
             weaponNotice = "This skin could not be updated, and stays as it was.";
@@ -449,8 +468,7 @@ void App::pollRefresher() {
         if (refresher.waitsFor(fileOf(n)) || refresher.waitsFor(skin)) return;
         if (!(refresher.fresh.erase(fileOf(n)) + refresher.fresh.erase(skin))) return;
         skins.erase(n);
-        for (Weapon* w : {&weapon, &knife, &showcase.weapon}) w->forget(n);
-        showcase.key.clear();
+        forgetWeaponFiles(n);
         if (n == kKnife || n == wantedWeapon) use(n, std::string(skinInUse[n]), false);
     };
     for (const auto& w : catalog()) changes(w.name);

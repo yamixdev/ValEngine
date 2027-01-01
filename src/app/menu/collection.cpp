@@ -190,6 +190,7 @@ void App::deleteAllSkins() {
     if (!skinInUse[kKnife].empty()) use(kKnife, "", false);
     if (!skinInUse[held].empty()) use(held, "", false);
     skinInUse.clear();
+    born.clear();
     saveLoadout();
     weaponNotice = loc::russian() ? "Удалено: " + loc::count(gone, "skin", "skins", "скин", "скина", "скинов") + (failed ? ". Не удалось удалить: " + std::to_string(failed) : "") + "." : std::to_string(gone) + " skins deleted." + (failed ? " " + std::to_string(failed) + " could not be deleted." : "");
     extracting = -1;
