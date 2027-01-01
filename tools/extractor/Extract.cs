@@ -96,9 +96,13 @@ static class Extract {
         foreach (var f in children) {
             f.WaitForExit();
             if (f.ExitCode != 0) {
-                failures++;
-                Console.WriteLine($"FAILED\tworker\tstopped with code {f.ExitCode}");
+                // Other workers can still be reporting failures through OutputDataReceived.
+                lock (gate) {
+                    failures++;
+                    Console.WriteLine($"FAILED\tworker\tstopped with code {f.ExitCode}");
+                }
             }
+            f.Dispose();
         }
         if (failures == 0) Chunks.Clean(cache);
         Console.WriteLine($"PROGRESS {doneCount} {total} {failures} 0");
