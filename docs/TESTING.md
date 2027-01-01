@@ -10,6 +10,29 @@ powershell -ExecutionPolicy Bypass -File tools/dev.ps1 run Ascent <folder for th
 powershell -ExecutionPolicy Bypass -File tools/dev.ps1 publish
 ```
 
+## C++ safety in GitHub Actions
+
+The separate `C++ safety` workflow runs on branch pushes, pull requests and manual dispatch.
+It needs no installation, keys or extracted game data. It does not launch the game.
+
+| Job | Coverage |
+| --- | --- |
+| MSVC AddressSanitizer | Builds x64 with Ninja in `build-asan` using `RelWithDebInfo`, `/fsanitize=address` and non-incremental linking. Runs CTest with the MSVC runtime on PATH. The ordinary Release and packaging commands are unchanged. |
+| Linux ThreadSanitizer | Runs `skin_collection` and `load_ownership` with Clang 22. These include the asynchronous job slot, collision preparation, map parts and navigation snapshot. |
+| Clang Thread Safety Analysis | Checks annotated shader and banner caches with Visual Studio's clang-cl and the Windows SDK. Guarded access violations fail the job. |
+| Clang Lifetime Safety | Checks portable translation units and tests with Clang 23. The workflow lists the exact files and warning groups. |
+
+Clang 23 reports three strict invalidation warnings for references to vector objects. The lambda in
+`World::through` captures the vector itself. In `readMaterials`, both loops obtain iterators after the corresponding
+`resize`. No references to elements survive those operations. For these two translation units, the core
+`-Wlifetime-safety-permissive` group, dangling and stack-return warnings fail CI, and strict diagnostics remain
+visible for review. The other selected units enforce the entire `-Wlifetime-safety` group.
+
+`map_file` reads a synthetic binary mesh. `banner_cache` loads a synthetic one-pixel texture on D3D11 WARP
+while refreshing the list. The older `kill_banner` test exits early without extracted banners.
+WARP tests exercise software device paths. They cannot establish hardware frame pacing, visual parity or GPU speed.
+Sanitizers only observe executed paths, and static checks depend on code coverage and annotations.
+
 ## Two copies
 
 | | Played | Worked on |
