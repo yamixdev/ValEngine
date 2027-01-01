@@ -40,10 +40,10 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
-      - name: Measure mastering limiter on synthetic audio
+      - name: Verify the native XAudio2 peak limiter on synthetic audio
         shell: cmd
         run: |
           for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
           call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 || exit /b 1
-          cl /nologo /std:c++20 /EHsc /O2 /DNOMINMAX /DWIN32_LEAN_AND_MEAN tests\audio_limiter_tests.cpp /Fe:audio_limiter_tests.exe /link xaudio2.lib ole32.lib || exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Isrc tests\audio_limiter_tests.cpp src\engine\audio\peak_limiter_xapo.cpp /Fe:audio_limiter_tests.exe /link xaudio2.lib xapobase.lib ole32.lib || exit /b 1
           audio_limiter_tests.exe

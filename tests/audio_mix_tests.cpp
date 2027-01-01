@@ -1,5 +1,6 @@
 #include "engine/audio/audio_mix.h"
 #include "engine/audio/sound.h"
+#include "engine/audio/peak_limiter.h"
 #include "game/settings/settings.h"
 #include <cmath>
 #include <filesystem>
@@ -133,4 +134,33 @@ int main() {
     // The queued silence is pitched too: the second layer can begin at .09s.
     CHECK(pitched.levels(false).peak > 2.99f);
     CHECK(pitched.levels(false, false, .2f).peak > 2.99f);
+
+    // Sample-domain guard: quiet sounds must remain identical, not receive
+    // mastering makeup gain, and stereo balance cannot rotate on overload.
+    PeakLimiter limiter;
+    limiter.prepare(48000);
+    const float quiet[]{.05f, -.025f, .20f, -.10f, -.5f, .25f};
+    float clean[6]{};
+    limiter.process(quiet, clean, 3, 2);
+    for (size_t i = 0; i < 6; ++i) CHECK(clean[i] == quiet[i]);
+    float transient[]{2.f, -1.f};
+    limiter.process(transient, transient, 1, 2);
+    CHECK(std::abs(transient[0] - PeakLimiter::kCeiling) < .00001f);
+    CHECK(std::abs(transient[1] + PeakLimiter::kCeiling * .5f) < .00001f);
+    const float afterPeak = limiter.gain();
+    limiter.silence(2400);
+    CHECK(limiter.gain() > afterPeak && limiter.gain() < 1.f);
+    limiter.silence(48000);
+    CHECK(limiter.gain() == 1.f);
+    const float invalid[]{std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::denorm_min(),
+        std::numeric_limits<float>::infinity(), -.25f};
+    float sanitized[4]{};
+    limiter.process(invalid, sanitized, 2, 2);
+    CHECK(sanitized[0] == 0 && sanitized[1] == 0 && sanitized[2] == 0 && sanitized[3] == -.25f);
+    // Processing the same signal as one or several buffers is equivalent.
+    float signal[]{2, 1, .2f, -.1f, 4.f, -2.f, .3f, .15f};
+    float one[8]{}, split[8]{};
+    limiter.reset(); limiter.process(signal, one, 4, 2);
+    limiter.reset(); limiter.process(signal, split, 1, 2); limiter.process(signal + 2, split + 2, 3, 2);
+    for (size_t i = 0; i < 8; ++i) CHECK(one[i] == split[i] && std::abs(one[i]) <= PeakLimiter::kCeiling);
 }

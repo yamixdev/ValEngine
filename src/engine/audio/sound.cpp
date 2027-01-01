@@ -1,4 +1,5 @@
 #include "engine/audio/sound.h"
+#include "engine/audio/peak_limiter_xapo.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -6,7 +7,6 @@
 #include <random>
 #include <windows.h>
 #include <wrl/client.h>
-#include <xapofx.h>
 #include <xaudio2.h>
 #include <xaudio2fx.h>
 
@@ -110,11 +110,12 @@ bool Sound::init(std::string& error, AudioOutput output) {
         if (FAILED(bus->SetVolume(0))) return fail();
     }
     d_->appliedBuses.fill(0);
-    // Limiter: the sum of the shot's layers goes past the maximum, and without it the sound crackles. The volume comes after it,
-    // so the timbre does not change.
+    // XAPOFX's mastering effect can increase quiet cues and compress the whole
+    // mix. Use a linked-channel downward-only guard instead: only excursions
+    // above the safe peak ceiling require gain reduction. Master follows it.
     Microsoft::WRL::ComPtr<IUnknown> lim, med;
-    FXMASTERINGLIMITER_PARAMETERS p{FXMASTERINGLIMITER_DEFAULT_RELEASE, FXMASTERINGLIMITER_MIN_LOUDNESS};
-    if (FAILED(CreateFX(__uuidof(FXMasteringLimiter), &lim, &p, sizeof p))) return fail();
+    lim.Attach(createPeakLimiterXapo());
+    if (!lim) return fail();
     XAUDIO2_EFFECT_DESCRIPTOR e[2] = {{lim.Get(), TRUE, 2}, {nullptr, TRUE, 2}};
     if (SUCCEEDED(XAudio2CreateVolumeMeter(&med))) {
         e[1].pEffect = med.Get();

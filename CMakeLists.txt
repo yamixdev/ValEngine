@@ -69,6 +69,7 @@ target_link_libraries(val_rules PUBLIC user32 val_locale)
 add_library(val_engine STATIC
   src/engine/assets/map_file.cpp
   src/engine/audio/sound.cpp
+  src/engine/audio/peak_limiter_xapo.cpp
   src/engine/core/bytes.cpp
   src/engine/core/chunks.cpp
   src/engine/render/gpu_timer.cpp
@@ -84,7 +85,7 @@ add_library(val_engine STATIC
   src/engine/video/video_player.cpp)
 target_include_directories(val_engine PRIVATE ${IMGUI})
 target_compile_definitions(val_engine PUBLIC UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(val_engine PUBLIC val_rules gdi32 d3d11 dxgi d3dcompiler xaudio2 ole32 oleaut32 cabinet mfplat mfuuid mfreadwrite)
+target_link_libraries(val_engine PUBLIC val_rules gdi32 d3d11 dxgi d3dcompiler xaudio2 xapobase ole32 oleaut32 cabinet mfplat mfuuid mfreadwrite)
 
 # Weapons, bots, levels and modes on top of the engine.
 add_library(val_game STATIC
