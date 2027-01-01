@@ -38,6 +38,7 @@ while you play, with a line in the chat until they are ready.
 
 The in-game **Read All Skins** action uses half the available logical processors (at least one, at most five)
 so you can keep playing. The standalone `all` command defaults to one fewer than the number available (one to twelve workers).
+Starting more than five workers automatically requires 2 GiB of available physical memory per worker.
 `VAL_WORKERS` overrides either budget (1–16); no more workers start than there are jobs. `VAL_LOW_PRIORITY=1` also requests
 below-normal priority in standalone use. `VAL_COMPACT=1` enables the optional NTFS compression of eligible files: it can save
 disk space at the cost of processing time. Compression inside the shared chunk cache stays enabled regardless.

@@ -454,6 +454,7 @@ void App::pollRefresher() {
 // What leaves the hand goes quiet and what comes in starts its equip, before either of them acts.
 void App::changeHand() {
     if (previousHand == hand) return;
+    lastHand = previousHand;
     if (hand == 2) {
         weapon.store(sound);
         knife.unholster();

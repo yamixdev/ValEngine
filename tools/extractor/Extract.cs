@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using CUE4Parse.FileProvider;
 
 // Extracts all weapons and skins at once, and keeps the original files of knives and buddies. Local data only: none of this goes
@@ -20,6 +21,12 @@ static class Extract {
         p.Files.Values.Where(f => f.Path.Contains(where, StringComparison.OrdinalIgnoreCase));
     static string Destination(string cache, string folder, string where, string path) => Path.Combine(cache, folder,
         path[(path.IndexOf(where, StringComparison.OrdinalIgnoreCase) + where.Length)..]);
+
+    [StructLayout(LayoutKind.Sequential)] struct Memory {
+        public uint Size, Load;
+        public ulong Total, Free, TotalPage, FreePage, TotalVirtual, FreeVirtual, FreeExtended;
+    }
+    [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref Memory m);
 
     public static int Everything(DefaultFileProvider p, string cache, string? filter, bool background) {
         cache = Path.GetFullPath(cache);
@@ -65,7 +72,9 @@ static class Extract {
         var start = doneCount;
         var gate = new object();
         Console.WriteLine($"PROGRESS {doneCount} {total} 0 -1");
-        var n = WorkerBudget.Count(Environment.ProcessorCount, tasks.Count, background, Environment.GetEnvironmentVariable("VAL_WORKERS"));
+        var memory = new Memory { Size = (uint)Marshal.SizeOf<Memory>() };
+        var n = WorkerBudget.Count(Environment.ProcessorCount, tasks.Count, background, Environment.GetEnvironmentVariable("VAL_WORKERS"),
+            GlobalMemoryStatusEx(ref memory) ? memory.Free : 0);
         var lowPrio = background || Environment.GetEnvironmentVariable("VAL_LOW_PRIORITY") == "1";
         var children = new List<Process>();
         for (var i = 0; i < n; i++) {

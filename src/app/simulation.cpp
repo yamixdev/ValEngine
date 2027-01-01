@@ -93,6 +93,12 @@ Command App::handsCommand() {
                 break;
             }
         if (clicked[ActMelee]) hand = 2;
+        else if (clicked[ActLastWeapon]) {
+            // with an ability in the hands, the last weapon is the one that was there before it
+            const int last = usesAbilities() && abilityTook ? abilityHand : lastHand;
+            if (last == 2) hand = 2;
+            else if (last != hand && !loadout[size_t(last)].empty()) use(loadout[size_t(last)], skinInUse[loadout[size_t(last)]]);
+        }
     }
     return c;
 }

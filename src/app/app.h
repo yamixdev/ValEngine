@@ -263,6 +263,7 @@ private:
 
     // menu/settings_tabs.cpp and menu/crosshair_tab.cpp
     void generalPage();
+    void importValorantSettings();
     void controlsPage();
     void videoPage();
     void resolutionRow();
@@ -346,8 +347,8 @@ private:
     Glass glass;
     std::unique_ptr<RhythmStage> rhythm;  // only in the rhythm room
     std::unique_ptr<Drill> drill;  // only in a drill of a map
-    std::string drillTitle, drillNotice;
-    double drillNoticeAt = 0, drillSharedAt = -9;
+    std::string drillTitle, drillNotice, settingsNotice;
+    double drillNoticeAt = 0, drillSharedAt = -9, settingsNoticeAt = -99;
     DrillPlan importedDrill;
     std::unique_ptr<DrillEditor> editor;  // instead of the drill, while it is being made
     std::filesystem::path drillShared;
@@ -392,7 +393,8 @@ private:
     std::string wantedWeapon = "Vandal", weaponNotice;
     std::array<std::string, 2> loadout{"Vandal", "Classic"};  // primary and secondary
     int hand = 0;  // 0 primary, 1 secondary, 2 knife
-    int previousHand = 0;
+    int previousHand = 0, lastHand = 1;
+    int abilityHand = 0;  // what was in the hand when the ability took its place
     bool hasWeapons = false;
     char filter[64]{};
     std::ofstream traceFile;

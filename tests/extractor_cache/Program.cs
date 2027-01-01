@@ -55,17 +55,23 @@ static class Program {
     }
 
     static void CheckWorkerBudgets() {
-        Check(WorkerBudget.Count(12, 0, true, null) == 0, "Empty queue");
-        Check(WorkerBudget.Count(12, 1, false, null) == 1, "Single task");
-        Check(WorkerBudget.Count(1, 100, false, null) == 1, "Single CPU");
-        Check(WorkerBudget.Count(12, 100, true, null) == 5, "12 CPUs background");
-        Check(WorkerBudget.Count(12, 100, false, null) == 11, "12 CPUs foreground");
-        Check(WorkerBudget.Count(12, 100, false, "3") == 3, "Explicit override");
-        Check(WorkerBudget.Count(12, 100, true, "7") == 7, "Explicit background override");
-        Check(WorkerBudget.Count(32, 100, false, "99") == 16, "Explicit override limit");
-        Check(WorkerBudget.Count(12, 2, false, "16") == 2, "Override capped by tasks");
-        Check(WorkerBudget.Count(12, 100, false, "0") == 11, "Invalid zero override");
-        Check(WorkerBudget.Count(12, 100, false, "invalid") == 11, "Non-numeric override");
+        const ulong gib = 1UL << 30, ample = 32 * gib;
+        Check(WorkerBudget.Count(32, 100, false, null, 0) == 5, "Memory query unavailable");
+        Check(WorkerBudget.Count(32, 100, false, null, 12 * gib - 1) == 5, "Below sixth worker threshold");
+        Check(WorkerBudget.Count(32, 100, false, null, 12 * gib) == 6, "Two GiB per worker");
+        Check(WorkerBudget.Count(32, 100, false, null, ample) == 12, "Standalone CPU cap");
+        Check(WorkerBudget.Count(32, 100, false, "7", 0) == 7, "Explicit override of automatic budget");
+        Check(WorkerBudget.Count(12, 0, true, null, ample) == 0, "Empty queue");
+        Check(WorkerBudget.Count(12, 1, false, null, ample) == 1, "Single task");
+        Check(WorkerBudget.Count(1, 100, false, null, ample) == 1, "Single CPU");
+        Check(WorkerBudget.Count(12, 100, true, null, ample) == 5, "12 CPUs background");
+        Check(WorkerBudget.Count(12, 100, false, null, ample) == 11, "12 CPUs foreground");
+        Check(WorkerBudget.Count(12, 100, false, "3", ample) == 3, "Explicit override");
+        Check(WorkerBudget.Count(12, 100, true, "7", ample) == 7, "Explicit background override");
+        Check(WorkerBudget.Count(32, 100, false, "99", ample) == 16, "Explicit override limit");
+        Check(WorkerBudget.Count(12, 2, false, "16", ample) == 2, "Override capped by tasks");
+        Check(WorkerBudget.Count(12, 100, false, "0", ample) == 11, "Invalid zero override");
+        Check(WorkerBudget.Count(12, 100, false, "invalid", ample) == 11, "Non-numeric override");
     }
 
     static void Main() {

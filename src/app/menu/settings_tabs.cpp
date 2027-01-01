@@ -1,9 +1,43 @@
 // The settings: general, controls, video and audio. The crosshair has a file of its own.
 #include "app/app.h"
+#include "game/settings/valorant_config.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+
+void App::importValorantSettings() {
+    ValorantImport imported;
+    std::string error;
+    if (!importLatestValorantConfig(settings, imported, error)) {
+        settingsNotice = error;
+        settingsNoticeAt = time;
+        return;
+    }
+    if (!test.on && !settingsFile.empty()) saveSettings(settings, settingsFile);
+    char sensBuf[32];
+    std::snprintf(sensBuf, sizeof sensBuf, "%.3g", double(settings.sens));
+    std::string summary = "Imported from VALORANT: ";
+    if (imported.sens) summary += "sens " + std::string(sensBuf);
+    if (imported.crosshairs > 0)
+        summary += (imported.sens ? ", " : "") + std::to_string(imported.crosshairs)
+            + (imported.crosshairs == 1 ? " crosshair" : " crosshairs");
+    if (imported.keys > 0)
+        summary += (imported.sens || imported.crosshairs > 0 ? ", " : "") + std::to_string(imported.keys)
+            + (imported.keys == 1 ? " custom key" : " custom keys");
+    if (!imported.sens && imported.crosshairs == 0 && imported.keys == 0) summary += "settings updated";
+    summary += ".";
+    settingsNotice = std::move(summary);
+    settingsNoticeAt = time;
+}
 
 void App::generalPage() {
+    if (kit.side("IMPORT FROM VALORANT")) kit.ask("import valorant");
+    kit.sideText("Copies your sensitivity, crosshairs, key bindings and the other settings both games have from the VALORANT on this PC.");
+    if (!settingsNotice.empty() && time - settingsNoticeAt < 10) kit.sideText(settingsNotice);
+    if (kit.confirm("import valorant", "IMPORT FROM VALORANT",
+            "Replaces your sensitivity, crosshairs, key bindings, hold or toggle, auto-equip, weapon hand, blood, tracers and enemy highlight color with those of the last VALORANT account used on this PC.",
+            "IMPORT"))
+        importValorantSettings();
     kit.beginList("general", MenuKit::kTop);
     kit.section("ACCESSIBILITY");
     kit.onOff("Show Enemy Highlight", settings.outline);
@@ -80,7 +114,7 @@ void App::controlsPage() {
             kit.pair("Sniper Rifle Aim", settings.toggleScope, "Hold", "Toggle");
             for (const Action a : {ActReload, ActInspect}) keyRow(a);
             kit.section("EQUIP");
-            for (const Action a : {ActPrimary, ActSecondary, ActMelee}) keyRow(a);
+            for (const Action a : {ActPrimary, ActSecondary, ActMelee, ActLastWeapon}) keyRow(a);
             kit.pair("Auto-Equip Prioritizes", settings.autoEquip, "Most Recent", "Strongest", "Which weapon comes back after an ability or the spike.");
             break;
         default:
