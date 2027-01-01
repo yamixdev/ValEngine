@@ -36,6 +36,10 @@ int main(int argc, char** argv) {
             verifies("play map cards and launch controls stay within the page", l.mapCardWidth >= 150
                 && l.stageX > l.side + l.maps && l.stageWidth >= 600 && l.launchWidth >= 180
                 && l.stageX + l.stageWidth <= width - l.side + .01f);
+            const auto actions = play_menu::drillActions(l.stageWidth, 130, 110);
+            verifies("drill row reserves useful details and distinct share/start actions",
+                actions.details >= 220 && actions.share >= 156 && actions.start >= 150
+                && std::abs(actions.details + actions.share + actions.start - l.stageWidth) < .01f);
         }
         SavedDrill a, b;
         a.file = "a.drill";
@@ -43,10 +47,18 @@ int main(int argc, char** argv) {
         b.file = "b.drill";
         b.spots = 0;
         const std::vector<const SavedDrill*> current{&a, &b};
+        verifies("row Start is disabled for an empty drill or a missing filename", play_menu::canStart(a) && !play_menu::canStart(b) && !play_menu::canStart(SavedDrill{}));
         verifies("select only a still-available playable drill", play_menu::selected(current, a.file) == &a
             && !play_menu::selected(current, b.file) && !play_menu::selected(current, "gone.drill")
             && !play_menu::selected(current, {}));
         verifies("changing map or side invalidates selection", !play_menu::selected({&b}, a.file));
+        DrillPlan live;
+        live.map = "Ascent";
+        live.spots.emplace_back();
+        verifies("stale files cannot open on another map or side", play_menu::canLaunch(live, "Ascent", false)
+            && !play_menu::canLaunch(live, "Triad", false) && !play_menu::canLaunch(live, "Ascent", true));
+        live.spots.clear();
+        verifies("a drill emptied since last refresh cannot launch", !play_menu::canLaunch(live, "Ascent", false));
     }
     DrillPlan p;
     p.title = "Entrada pela Main \xC3\xA9 r\xC3\xA1pida";

@@ -73,21 +73,25 @@ bool App::placeCard(const std::wstring& map, ImVec2 at, ImVec2 size, const std::
     return chosen;
 }
 
-// Select a training without launching it. Its metadata and share action remain visible.
+// Select a training, share it, or start it immediately using separate row actions.
 App::CardPress App::drillCard(ImVec2 at, ImVec2 size, const SavedDrill& d) {
     HudArt& art = kit.art;
-    const bool on = d.spots > 0, copied = d.file == drillShared && time - drillSharedAt < 2;
+    const bool on = play_menu::canStart(d), copied = d.file == drillShared && time - drillSharedAt < 2;
     const bool selected = on && d.file == menuDrill;
     const std::string about = drillCount(d);
-    const char* share = loc::tr("SHARE"), *copiedText = loc::tr("COPIED");
-    const float end = std::max({art.measure(HudArt::Medium, 10, share).x, art.measure(HudArt::Medium, 10, copiedText).x, 84.f}) + 24;
-    const float left = size.x - end, middle = at.y + size.y / 2, alpha = on ? 1.f : .4f;
+    const char* share = loc::tr("SHARE"), *copiedText = loc::tr("COPIED"), *startText = loc::tr("START TRAINING");
+    const auto actions = play_menu::drillActions(size.x, std::max(art.measure(HudArt::Medium, 10, share).x,
+        art.measure(HudArt::Medium, 10, copiedText).x), art.measure(HudArt::Medium, 10, startText).x);
+    const float left = actions.details, end = actions.share, middle = at.y + size.y / 2, alpha = on ? 1.f : .4f;
+    const float startX = at.x + left + end;
     CardPress press = CardPress::None;
     ImGui::BeginDisabled(!on);
     if (kit.zone("drill", at, {left, size.y}, nullptr, HudArt::MenuHover, HudArt::MenuClick)) press = CardPress::Select;
     const float w = kit.warm(), held = kit.held();
     if (kit.zone("share", {at.x + left, at.y}, {end, size.y}, nullptr, HudArt::MenuHover, HudArt::MenuClick)) press = CardPress::Share;
     const float s = kit.warm(), sHeld = kit.held();
+    if (kit.zone("start", {startX, at.y}, {actions.start, size.y}, nullptr, HudArt::MenuHover, HudArt::MenuClick)) press = CardPress::Play;
+    const float startWarm = kit.warm(), startHeld = kit.held();
     ImGui::EndDisabled();
     art.rect(at, size, MenuKit::cream(.08f + .05f * std::max(w, s)));
     if (selected || w > .01f) art.rect(at, {left, size.y}, MenuKit::green((selected ? .12f : 0.f) + .16f * w + .16f * held));
@@ -96,6 +100,13 @@ App::CardPress App::drillCard(ImVec2 at, ImVec2 size, const SavedDrill& d) {
     if (selected) kit.border(at, {left, size.y}, MenuKit::green(.7f));
     art.rect({at.x + left, at.y + 10}, {1, size.y - 20}, MenuKit::cream(.25f));
     kit.middle(HudArt::Medium, 10, {at.x + left + end / 2, middle}, copied ? copiedText : share, copied ? MenuKit::green() : MenuKit::cream(alpha * (.55f + .45f * s)));
+
+    // The Start action has its own visible button within the row and remains disabled for an empty drill.
+    const ImVec2 startAt{startX + 8, at.y + 9}, startSize{actions.start - 16, size.y - 18};
+    art.rect(startAt, startSize, on ? MenuKit::green(.8f + .2f * startWarm - .15f * startHeld) : MenuKit::cream(.12f));
+    kit.border(startAt, startSize, on ? MenuKit::green() : MenuKit::cream(.2f));
+    kit.middle(HudArt::Medium, 10, {startX + actions.start / 2, middle},
+        kit.shortened(HudArt::Medium, 10, startText, startSize.x - 12), on ? MenuKit::dark() : MenuKit::cream(.4f));
 
     const std::string name = kit.shortened(HudArt::Medium, 13, d.name, left - 36);
     art.text(HudArt::Medium, 13, {at.x + 18, at.y + 8}, name, MenuKit::cream(alpha));
@@ -210,6 +221,7 @@ void App::mapDrills(const std::wstring& map, const std::string& title) {
     float down = 0;
     std::string site;
     bool first = true;
+    std::filesystem::path launch;
     for (const SavedDrill* d : lines) {
         const std::string now = siteLabel(d->site);
         if (first || site != now) {
@@ -229,6 +241,7 @@ void App::mapDrills(const std::wstring& map, const std::string& title) {
             menuDrill = d->file;
             selected = d;
         } else if (press == CardPress::Share) shareDrill(d->file);
+        else if (press == CardPress::Play && play_menu::canStart(*d)) launch = d->file;
         ImGui::PopID();
     }
     if (lines.empty())
@@ -242,8 +255,20 @@ void App::mapDrills(const std::wstring& map, const std::string& title) {
     const std::string selectedName = selected ? selected->name : loc::tr("Select a drill above.");
     art.text(HudArt::Medium, 15, {x + 16, kLaunchY + 36}, kit.shortened(HudArt::Medium, 15, selectedName, footerWide), MenuKit::cream());
     if (kit.button(loc::tr("START DRILL"), {x + wide - l.launchWidth - 12, kLaunchY + 16}, {l.launchWidth, 46}, MenuKit::Look::Green, selected != nullptr) && selected)
-        go(map, selected->file);
+        launch = selected->file;
     ImGui::PopID();
+
+    // The disk can change between list refreshes. Validate the selected file just before opening it.
+    if (!launch.empty()) {
+        DrillPlan plan;
+        if (loadPlan(plan, launch) && play_menu::canLaunch(plan, textOf(map), program.defense)) go(map, launch);
+        else {
+            menuDrill.clear();
+            drillLists.erase(textOf(map));
+            tellOfDrills(loc::tr("The drill changed or is no longer available. Select it again."));
+        }
+        return;
+    }
 
     // Import can invalidate the saved drill list, so do it after drawing it.
     if (!imports) return;

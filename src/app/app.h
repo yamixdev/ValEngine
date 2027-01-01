@@ -258,7 +258,7 @@ private:
     bool placeCard(const std::wstring& map, ImVec2 at, ImVec2 size, const std::string& title, const std::string& about, bool isChosen = false);
     void mapsPage();
     void mapDrills(const std::wstring& map, const std::string& title);
-    enum class CardPress { None, Select, Share };
+    enum class CardPress { None, Select, Share, Play };
     CardPress drillCard(ImVec2 at, ImVec2 size, const SavedDrill& drill);
 
     // menu/settings_tabs.cpp and menu/crosshair_tab.cpp

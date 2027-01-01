@@ -21,11 +21,25 @@ namespace play_menu {
         return {side, maps, stageX, stageWidth, std::min(250.f, stageWidth * .4f), columns, (maps - 10 * (columns - 1)) / columns};
     }
 
+    struct DrillActions {
+        float details, share, start;
+    };
+    inline DrillActions drillActions(float width, float shareTextWidth, float startTextWidth) {
+        const float share = std::min(width * .32f, std::max(108.f, shareTextWidth + 26));
+        const float start = std::min(width * .28f, std::max(120.f, startTextWidth + 40));
+        return {width - share - start, share, start};
+    }
+
+    inline bool canStart(const SavedDrill& d) { return d.spots > 0 && !d.file.empty(); }
+    inline bool canLaunch(const DrillPlan& d, const std::string& map, bool defense) {
+        return !d.spots.empty() && d.map == map && d.defense == defense;
+    }
+
     // A selected drill may disappear or become unplayable when the on-disk list refreshes.
     inline const SavedDrill* selected(const std::vector<const SavedDrill*>& drills, const std::filesystem::path& file) {
         if (file.empty()) return nullptr;
         for (const SavedDrill* d : drills)
-            if (d->file == file && d->spots > 0) return d;
+            if (d->file == file && canStart(*d)) return d;
         return nullptr;
     }
 }
