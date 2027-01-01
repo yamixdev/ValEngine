@@ -131,6 +131,8 @@ no extra screenshot or forced GPU query waits are performed. An external process
 
 The Windows checks use synthetic files and geometry; no game installation is needed for them. The catalogue audit rejects duplicate keys, missing literal lookups and damaged text. The locale, UTF-8, crosshair and drill-code tests cover saved preferences, Cyrillic names, sharing and Unicode paths. The audio tests cover mute, low gain and category isolation. The magazine tests cover floors, steps, slopes, wall contacts and long frames.
 
+The HUD font test bakes every Russian letter in each menu face, including Ё/ё. Native glyphs take precedence, and missing Cyrillic uses the existing Windows fonts nearest in style (DIN-like body text, appropriate weights, and condensed bold headings), with sizes aligned to the Latin cap heights. The standard symbol and Unicode name fallbacks remain in place. No additional font files are distributed with ValEngine.
+
 For a real-client smoke test, use a separate test copy so existing drills and settings remain intact:
 
 - Start with no saved language choice on Russian and non-Russian Windows. Check the first preparation screen, then switch General → Language twice and restart. In the drill editor, save a Cyrillic name such as **Ёж у выхода**, reopen the drill, and share/import it without losing letters.

@@ -178,10 +178,12 @@ void HudArt::use(std::shared_ptr<const HudPack> pack) {
     sounds = pack_->sounds;
     ImFontConfig own;
     own.FontDataOwnedByAtlas = false;  // the pack keeps it
+    using Fallback = hud::FallbackStyle;
+    constexpr Fallback style[kFaces]{Fallback::Regular, Fallback::Medium, Fallback::Bold, Fallback::Light, Fallback::Title};
     for (size_t k = 0; k < kFaces; k++) {
         const std::vector<char>& data = pack_->fonts[k];
         fonts_[k] = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(data.data()), int(data.size()), 32, &own);
-        if (fonts_[k]) hud::mergeSymbols(32);  // Cyrillic and user-authored names on every face
+        if (fonts_[k]) hud::mergeSymbols(32, style[k]);  // retain native glyphs and legible user-authored names on every face
     }
     fire_ = {find("fire_flames"), find("fire_noise"), find("fire_smoke"), find("fire_shape")};
 }

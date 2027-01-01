@@ -2,38 +2,83 @@
 #include "engine/core/bytes.h"
 #include <array>
 #include <algorithm>
+#include <cstdio>
 #include <filesystem>
+#include <mutex>
 #include <windows.h>
 
 namespace {
     ImFont* numbers = nullptr;
 
-    enum SystemFace { Segoe, Symbols, Japanese, Impact, kSystemFaces };
-    const std::array<Bytes, kSystemFaces>& systemFonts() {
-        // The game can recreate ImGui, but these immutable font sources outlive
-        // every atlas and are read only once, including the large CJK collection.
-        static const auto data = [] {
-            std::array<Bytes, kSystemFaces> result;
+    enum SystemFace { Segoe, Symbols, Japanese, Impact, Bahnschrift, SegoeBold, SegoeLight, SegoeMedium, kSystemFaces };
+    constexpr const char* kFiles[]{"segoeui.ttf", "seguisym.ttf", "YuGothM.ttc", "impact.ttf",
+        "bahnschrift.ttf", "segoeuib.ttf", "segoeuil.ttf", "seguisb.ttf"};
+
+    const Bytes& systemFont(SystemFace face) {
+        // The same immutable font source is shared by every merged face and
+        // survives an ImGui restart. Only read an optional face when requested.
+        struct Cached { std::once_flag once; Bytes data; };
+        static std::array<Cached, kSystemFaces> cache;
+        Cached& entry = cache[face];
+        std::call_once(entry.once, [&] {
             wchar_t directory[MAX_PATH]{};
             const UINT length = GetSystemWindowsDirectoryW(directory, MAX_PATH);
-            if (!length || length >= MAX_PATH) return result;
-            const auto fonts = std::filesystem::path(directory) / L"Fonts";
-            const wchar_t* files[]{L"segoeui.ttf", L"seguisym.ttf", L"YuGothM.ttc", L"impact.ttf"};
-            for (size_t i = 0; i < result.size(); ++i)
-                if (!readWhole(fonts / files[i], result[i])) result[i].clear();
-            return result;
-        }();
-        return data;
+            if (!length || length >= MAX_PATH) return;
+            if (!readWhole(std::filesystem::path(directory) / L"Fonts" / kFiles[face], entry.data)) entry.data.clear();
+        });
+        return entry.data;
     }
 
-    ImFont* addSystemFont(SystemFace face, float size, bool merge = false) {
-        const auto& data = systemFonts()[face];
+    ImFont* addSystemFont(SystemFace face, float size, bool merge = false, bool cyrillicOnly = false, float scale = 1.f) {
+        const auto& data = systemFont(face);
         if (data.size() <= 100) return nullptr;
         ImFontConfig cfg;
         cfg.MergeMode = merge;
         cfg.FontDataOwnedByAtlas = false;
+        std::snprintf(cfg.Name, sizeof cfg.Name, "%s", kFiles[face]);
+        // Preserve the existing fallback order for all non-Cyrillic glyphs.
+        // The original face is always source zero and is never excluded.
+        static constexpr ImWchar outsideCyrillic[]{1, 0x03ff, 0x0530, IM_UNICODE_CODEPOINT_MAX, 0};
+        if (cyrillicOnly) cfg.GlyphExcludeRanges = outsideCyrillic;
+        cfg.ExtraSizeScale = scale;
         // The ImGui API takes void*, but does not mutate the source bytes.
         return ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(data.data()), int(data.size()), size, &cfg);
+    }
+
+    bool coversRussian(ImFont* face) {
+        if (!face || !face->IsGlyphInFont(0x401) || !face->IsGlyphInFont(0x451)) return false;
+        for (ImWchar c = 0x410; c <= 0x44f; ++c)
+            if (!face->IsGlyphInFont(c)) return false;
+        return true;
+    }
+
+    void mergeStyledCyrillic(float size, hud::FallbackStyle style) {
+        using Style = hud::FallbackStyle;
+        // DIN Next and Tungsten in the HUD pack can lack Russian glyphs. Match
+        // DIN's geometric design and weight where possible, and use the
+        // condensed Impact already used by the game for heavy numbers as the
+        // Tungsten substitute. Scales align the cap heights to the Latin faces
+        // (Segoe at the same line size is notably shorter than DIN).
+        const auto add = [&](SystemFace face, float scale) { return addSystemFont(face, size, true, true, scale); };
+        switch (style) {
+        case Style::Regular:
+            if (add(Bahnschrift, .96f)) return;
+            break;
+        case Style::Medium:
+            if (add(Bahnschrift, .96f) || add(SegoeMedium, 1.29f)) return;
+            break;
+        case Style::Bold:
+            if (add(SegoeBold, 1.29f)) return;
+            break;
+        case Style::Light:
+            if (add(SegoeLight, 1.29f)) return;
+            break;
+        case Style::Title:
+            if (add(Impact, 1.08f) || add(SegoeBold, 1.33f)) return;
+            break;
+        default: return;
+        }
+        add(Segoe, style == Style::Title ? 1.33f : 1.29f);
     }
 
     ImFont* fontOf(hud::Font f) { return f == hud::Font::Number && numbers ? numbers : ImGui::GetFont(); }
@@ -46,7 +91,7 @@ namespace {
     }
 }
 
-void hud::mergeSymbols(float size) {
+void hud::mergeSymbols(float size, FallbackStyle style) {
     // ImGui 1.93 bakes glyphs on demand, so these fallback sources add the
     // requested characters without pre-rasterizing their entire alphabets.
     ImFontAtlas* atlas = ImGui::GetIO().Fonts;
@@ -59,6 +104,7 @@ void hud::mergeSymbols(float size) {
             atlas->AddFontDefault(&basic);
         }
     }
+    if (style != FallbackStyle::Default && !coversRussian(atlas->Fonts.back())) mergeStyledCyrillic(size, style);
     if (!segoeBase) addSystemFont(Segoe, size, true);
     addSystemFont(Symbols, size, true);
     addSystemFont(Japanese, size, true);
