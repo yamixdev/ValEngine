@@ -59,7 +59,7 @@ void App::restartBots() {
 void App::roundSounds() {
     const Drill::News news = drill->news();
     if (std::exchange(roundEnded, !news.text.empty()) || !roundEnded || !gameHud.art.ready()) return;
-    sound.play(gameHud.art.sounds[news.good ? HudArt::RoundWon : HudArt::RoundLost]);
+    sound.play(gameHud.art.sounds[news.good ? HudArt::RoundWon : HudArt::RoundLost], 0, false, 1, AudioBus::Ui);
 }
 
 void App::stopRoundSounds() {
@@ -133,7 +133,7 @@ void App::rhythmShot(std::vector<Bullet>& bullets) {
 }
 
 void App::hitSound(Judgement judgement) {
-    hitSounds.play(sound, int(settings.hitSound), judgement, test.on ? test.volume : settings.hitVolume, botRenderer.sounds);
+    hitSounds.play(sound, int(settings.hitSound), judgement, settings.hitVolume, botRenderer.sounds);
 }
 
 // The kill sound, and what the skin says with it, belong to the banner: with the banner off the kill only counts.
@@ -181,7 +181,7 @@ void App::playerShot(std::vector<Bullet>& bullets, const Damage& damage, bool is
         kills.emplace_back(c, b.path.left(c.dist) < 1);
     }
     hitParts(bullets, damage);
-    if (head || body) sound.play(botRenderer.sounds[head ? 1 : 0]);
+    if (head || body) sound.play(botRenderer.sounds[head ? 1 : 0], 0, false, 1, AudioBus::Ui);
     if (dead) {
         celebrateKill(weapon, head);
         for (const auto& [hit, wall] : kills) feedKill(hit, weapon.name(), wall);
@@ -207,7 +207,7 @@ void App::knifeSwing(const KnifeSwing& g, int which) {
     knife.struck();
     scoreboard.kill(c);
     hitEffect(c, where, knifeDir, 1);
-    sound.play(botRenderer.sounds[0]);
+    sound.play(botRenderer.sounds[0], 0, false, 1, AudioBus::Ui);
     if (c.killed) {
         Weapon::match.victim = botRenderer.agents.portrait(c.agent);
         celebrateKill(knife);

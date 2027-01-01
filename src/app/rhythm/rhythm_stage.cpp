@@ -17,11 +17,6 @@ namespace {
     constexpr double kFadeIn = .3, kFadeOut = .25;  // of the orbs
     constexpr float kW = float(Screen::kWidth), kH = float(Screen::kHeight);
     constexpr wchar_t kExtension[] = L".beatmap";
-    // Music videos are usually recorded as loud as possible: at full volume they would cover the weapon and distort with it.
-    constexpr float kMusicGain = .5f;
-
-    float musicGain(float slider) { return kMusicGain * slider * slider; }
-
     // To the Recycle Bin, never for good without Windows asking.
     bool recycle(const std::filesystem::path& file) {
         std::wstring names = file.wstring();
@@ -142,10 +137,10 @@ void RhythmStage::update(float dt, bool playing, float volume, const Settings& s
             if (t.edit) {
                 edit(t.song, t.isNew);
                 if (t.from > 0) editor_->goTo(t.from);
+    video_.setVolume(volume);  // master and music gain, before any opening or playing
             }
         }
     }
-    video_.setVolume(musicGain(volume));
     showsVideo_ = settings.musicVideo > 0;
     video_.update(editor_ ? settings.editorVideo > 0 : showsVideo_);
     if (const auto chosen = picker_.poll(); !chosen.empty()) {

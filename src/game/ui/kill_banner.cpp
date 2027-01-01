@@ -256,9 +256,9 @@ bool KillBanner::show(Sound& sound, int turn, bool head, int state, double now, 
         return false;
     }
     begin(k, p);
-    if (screen_->shows >= 0) sound.play(*screen_->sounds[size_t(screen_->shows)]);
+    if (screen_->shows >= 0) sound.play(*screen_->sounds[size_t(screen_->shows)], 0, false, 1, AudioBus::Ui);
     const int s = head ? screen_->head[std::clamp(turn, 1, 6) - 1] : -1;
-    if (s >= 0) sound.play(*screen_->sounds[size_t(s)]);
+    if (s >= 0) sound.play(*screen_->sounds[size_t(s)], 0, false, 1, AudioBus::Ui);
     return s >= 0;
 }
 

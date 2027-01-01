@@ -1,5 +1,6 @@
 #include "engine/audio/sound.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <random>
@@ -21,6 +22,7 @@ struct Sound::Data {
         int part = 0;    // the same, of any sound
         int which = 0;
         int channels = 1;
+        AudioBus bus = AudioBus::Effects;
         float distance = 1, shaped = 1, ratio = 1;  // the volume by distance and by shape, and the pitch it began with
         double born = 0, left = 0;  // when it is first heard, and when it was told to stop
         float comes = 0, goes = 0;  // seconds of each
@@ -45,59 +47,72 @@ struct Sound::Data {
         float gain;
         double when;
         int missing;
+        AudioBus bus;
     };
 
     std::vector<Recovery> laps;
     Microsoft::WRL::ComPtr<IXAudio2> x;
     IXAudio2MasteringVoice* output = nullptr;
+    std::array<IXAudio2SubmixVoice*, static_cast<size_t>(AudioBus::Count)> buses{};
+    IXAudio2SubmixVoice* bus(AudioBus b) const { return buses[static_cast<size_t>(b)]; }
+    AudioOutput kind = AudioOutput::Game;
     IXAudio2SubmixVoice* blend = nullptr;
     IXAudio2SubmixVoice* level = nullptr;  // the volume, between the limiter and the output
     std::vector<Voice> voices;
     std::mt19937 rnd{std::random_device{}()};
-    bool with = false;
+    bool with = false, hasMeter = false;
+
+    void shutdown() {
+        for (auto& v : voices) v.v->DestroyVoice();
+        voices.clear();
+        laps.clear();
+        for (auto*& b : buses) { if (b) b->DestroyVoice(); b = nullptr; }
+        if (blend) blend->DestroyVoice();
+        if (level) level->DestroyVoice();
+        if (output) output->DestroyVoice();
+        blend = level = nullptr;
+        output = nullptr;
+        x.Reset();
+        if (with) CoUninitialize();
+        with = hasMeter = false;
+    }
 };
 
 Sound::Sound() : d_(std::make_unique<Data>()) {}
 
-Sound::~Sound() {
-    for (auto& v : d_->voices) v.v->DestroyVoice();
-    if (d_->blend) d_->blend->DestroyVoice();
-    if (d_->level) d_->level->DestroyVoice();
-    if (d_->output) d_->output->DestroyVoice();
-    d_->x.Reset();
-    if (d_->with) CoUninitialize();
-}
+Sound::~Sound() { d_->shutdown(); }
 
-bool Sound::init(std::string& error) {
+bool Sound::init(std::string& error, AudioOutput output) {
+    if (d_->output) return true;
+    d_->kind = output;
+    const auto fail = [&]() { error = "no sound output available"; d_->shutdown(); return false; };
     d_->with = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     if (FAILED(XAudio2Create(&d_->x)) || FAILED(d_->x->CreateMasteringVoice(&d_->output, 2, 48000))
-        || FAILED(d_->x->CreateSubmixVoice(&d_->level, 2, 48000, 0, 1))) {
-        error = "no sound output available";
-        if (d_->output) d_->output->DestroyVoice();
-        d_->output = nullptr;
-        d_->x.Reset();
-        return false;
-    }
+        || FAILED(d_->x->CreateSubmixVoice(&d_->level, 2, 48000, 0, 2))) return fail();
     d_->level->SetVolume(0);
     XAUDIO2_SEND_DESCRIPTOR toLevel{0, d_->level};
     const XAUDIO2_VOICE_SENDS sends{1, &toLevel};
-    if (FAILED(d_->x->CreateSubmixVoice(&d_->blend, 2, 48000, 0, 0, &sends))) {
-        error = "no sound output available";
-        d_->level->DestroyVoice();
-        d_->output->DestroyVoice();
-        d_->level = nullptr;
-        d_->output = nullptr;
-        d_->x.Reset();
-        return false;
+    if (FAILED(d_->x->CreateSubmixVoice(&d_->blend, 2, 48000, 0, 1, &sends))) return fail();
+    XAUDIO2_SEND_DESCRIPTOR toBlend{0, d_->blend};
+    const XAUDIO2_VOICE_SENDS blendSends{1, &toBlend};
+    for (auto*& bus : d_->buses) {
+        if (FAILED(d_->x->CreateSubmixVoice(&bus, 2, 48000, 0, 0, &blendSends))) return fail();
+        bus->SetVolume(0);
     }
     // Limiter: the sum of the shot's layers goes past the maximum, and without it the sound crackles. The volume comes after it,
     // so the timbre does not change.
     Microsoft::WRL::ComPtr<IUnknown> lim, med;
     FXMASTERINGLIMITER_PARAMETERS p{FXMASTERINGLIMITER_DEFAULT_RELEASE, FXMASTERINGLIMITER_MIN_LOUDNESS};
-    if (SUCCEEDED(CreateFX(__uuidof(FXMasteringLimiter), &lim, &p, sizeof p)) && SUCCEEDED(XAudio2CreateVolumeMeter(&med))) {
-        XAUDIO2_EFFECT_DESCRIPTOR e[2] = {{lim.Get(), TRUE, 2}, {med.Get(), TRUE, 2}};
+    if (FAILED(CreateFX(__uuidof(FXMasteringLimiter), &lim, &p, sizeof p))) return fail();
+    XAUDIO2_EFFECT_DESCRIPTOR e[2] = {{lim.Get(), TRUE, 2}, {nullptr, TRUE, 2}};
+    if (SUCCEEDED(XAudio2CreateVolumeMeter(&med))) {
+        e[1].pEffect = med.Get();
         const XAUDIO2_EFFECT_CHAIN c{2, e};
-        d_->blend->SetEffectChain(&c);
+        d_->hasMeter = SUCCEEDED(d_->blend->SetEffectChain(&c));
+    }
+    if (!d_->hasMeter) {
+        const XAUDIO2_EFFECT_CHAIN c{1, e};
+        if (FAILED(d_->blend->SetEffectChain(&c))) return fail();
     }
     return true;
 }
@@ -111,22 +126,22 @@ static bool circles(const SoundVoice& v) {
     return std::fabs(float(s.pcm.size()) / float(std::max(1, s.channels * s.rate)) - v.recovery) < .002f;
 }
 
-void Sound::play(SoundEvent& e, float lag, bool repeats, float gain) {
+void Sound::play(SoundEvent& e, float lag, bool repeats, float gain, AudioBus bus) {
     if (repeats && (std::any_of(d_->laps.begin(), d_->laps.end(), [&](const auto& r) { return r.owner == &e; })
         || std::any_of(d_->voices.begin(), d_->voices.end(), [&](const auto& v) { return v.owner == &e && v.circles && v.stays(); })))
         return;  // already looping
     for (SoundVoice& v : e.voices) {
         const bool r = repeats && v.recovery > 0;
         const size_t before = d_->voices.size();
-        voice(v, gain, 0, &e, lag, r);
+        voice(v, gain, 0, &e, lag, r, bus);
         if (d_->voices.size() > before) d_->voices.back().part = int(&v - e.voices.data());
         if (r && v.times != 1 && !circles(v))
-            d_->laps.push_back({&v, &e, gain, now() + v.lag + lag + v.recovery, v.times > 0 ? v.times - 1 : -1});
+            d_->laps.push_back({&v, &e, gain, now() + v.lag + lag + v.recovery, v.times > 0 ? v.times - 1 : -1, bus});
     }
 }
 
 void Sound::playApart(SoundEvent& e, float volume) {
-    for (SoundVoice& v : e.voices) voice(v, volume, 0, &e, 0, false, true);
+    for (SoundVoice& v : e.voices) voice(v, volume, 0, &e, 0, false, AudioBus::Ui);
 }
 
 void Sound::stopLoops(const SoundEvent& e) {
@@ -226,19 +241,19 @@ void Sound::follow(const SoundEvent& e, const std::vector<std::vector<float>>& c
         if (v.owner == &e && v.which == which && v.layer >= 0 && size_t(v.layer) < cs.size() && v.vanishes == 1) {
             v.distance = volumeAt(cs[size_t(v.layer)], dist);
             v.v->SetVolume(v.volume(now()));
-            place(v.v, d_->blend, v.channels, side);
+            place(v.v, d_->bus(v.bus), v.channels, side);
         }
 }
 
 void Sound::playDistant(SoundEvent& e, const std::vector<std::vector<float>>& cs, float dist, float side,
-    const Muffle& muffle) {
+    const Muffle& muffle, AudioBus bus) {
     for (size_t i = 0; i < e.voices.size() && i < cs.size(); i++) {
         const float g = volumeAt(cs[i], dist);
-        if (g * e.voices[i].gain > .02f) voice(e.voices[i], g, side, &e, 0, false, false, muffle);
+        if (g * e.voices[i].gain > .02f) voice(e.voices[i], g, side, &e, 0, false, bus, muffle);
     }
 }
 
-void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner, float lag, bool repeats, bool apart,
+void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner, float lag, bool repeats, AudioBus bus,
     const Muffle& muffle) {
     if (!d_->output) return;
     if (d_->voices.size() >= 160) {
@@ -246,7 +261,7 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
         d_->voices.front().v->DestroyVoice();
         d_->voices.erase(d_->voices.begin());
     }
-    XAUDIO2_SEND_DESCRIPTOR sd{0, apart ? static_cast<IXAudio2Voice*>(d_->output) : d_->blend};
+    XAUDIO2_SEND_DESCRIPTOR sd{0, d_->bus(bus)};
     const XAUDIO2_VOICE_SENDS destination{1, &sd};
     if (v.variations.empty()) return;
     const int n = int(v.variations.size());
@@ -286,7 +301,7 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
     if (around) b.LoopCount = XAUDIO2_LOOP_INFINITE;
     o->SubmitSourceBuffer(&b);
     o->SetVolume(v.enters > 0 ? 0 : v.gain * gain);
-    if (side != 0) place(o, d_->blend, s.channels, side);
+    if (side != 0) place(o, d_->bus(bus), s.channels, side);
     float ratio = 1;
     if (v.centMax != v.centMin || v.centMin != 0) {
         ratio = std::pow(2.f, std::uniform_real_distribution<float>(std::min(v.centMin, v.centMax),
@@ -302,6 +317,7 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
     fresh.recovery = repeats;
     fresh.circles = around;
     fresh.channels = s.channels;
+    fresh.bus = bus;
     fresh.vol = v.gain * gain;
     if (repeats && v.crosses > 0) {
         fresh.crosses = v.crosses;
@@ -311,9 +327,16 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
     d_->voices.push_back(std::move(fresh));
 }
 
-void Sound::update(float volume) {
+void Sound::setMix(const AudioMix& mix) {
     if (!d_->output) return;
-    d_->level->SetVolume(std::clamp(volume, 0.f, 1.f));
+    d_->level->SetVolume(outputGain(mix.master, d_->kind));
+    for (size_t i = 0; i < d_->buses.size(); ++i)
+        d_->buses[i]->SetVolume(categoryGain(mix, static_cast<AudioBus>(i)));
+}
+
+void Sound::update(const AudioMix& mix) {
+    if (!d_->output) return;
+    setMix(mix);
     const double t = now();
     for (size_t i = 0; i < d_->laps.size();) {
         // the next lap: another roll, without the initial delay
@@ -323,7 +346,7 @@ void Sound::update(float volume) {
             continue;
         }
         const size_t n = d_->voices.size();
-        voice(*r.v, r.gain, 0, r.owner, -r.v->lag, true);
+        voice(*r.v, r.gain, 0, r.owner, -r.v->lag, true, r.bus);
         if (d_->voices.size() > n && r.v->crosses > 0) {
             d_->voices.back().enters = t;
             d_->voices.back().v->SetVolume(0);
@@ -370,7 +393,7 @@ void Sound::muteAll() {
 int Sound::sounding() const { return int(d_->voices.size()); }
 
 float Sound::peak() const {
-    if (!d_->output) return 0;
+    if (!d_->output || !d_->hasMeter) return 0;
     float p[2]{}, r[2]{};
     XAUDIO2FX_VOLUMEMETER_LEVELS l{p, r, 2};
     return SUCCEEDED(d_->blend->GetEffectParameters(1, &l, sizeof l)) ? std::max(p[0], p[1]) : 0;

@@ -17,5 +17,5 @@ void Countdown::load(const SoundEvent& whole) {
 void Countdown::update(Sound& sound, double left) {
     const int second = std::max(int(std::ceil(left)), 0);
     if (second > kSeconds || second == std::exchange(last_, second)) return;
-    sound.play(beeps_[size_t(kSeconds) - size_t(second)]);
+    sound.play(beeps_[size_t(kSeconds) - size_t(second)], 0, false, 1, AudioBus::Ui);
 }

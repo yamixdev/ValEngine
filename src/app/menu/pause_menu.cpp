@@ -7,11 +7,11 @@
 
 void App::say(MenuKit::Cue cue) {
     if (test.on) cuesSaid += std::to_string(int(cue)) + ' ';
-    if (const size_t k = size_t(cue - HudArt::MenuHover); cue >= HudArt::MenuHover && k < program.menuSounds.size()) program.menuSound.play(program.menuSounds[k]);
+    if (const size_t k = size_t(cue - HudArt::MenuHover); cue >= HudArt::MenuHover && k < program.menuSounds.size()) program.menuSound.play(program.menuSounds[k], 0, false, 1, AudioBus::Ui);
 }
 
 void App::menuSounds() {
-    if (!program.menuSounds.empty()) program.menuSound.update(test.on ? test.volume : settings.volume);
+    if (!program.menuSounds.empty()) program.menuSound.update({test.on ? test.volume : settings.volume, settings.effectsVolume, settings.uiVolume, settings.voiceVolume});
     if (!level.isMenu && ui.menuOpen != menuWasOpen) say(ui.menuOpen ? HudArt::PanelOpen : HudArt::PanelClose);
     const bool shops = ui.shopOpen && !ui.menuOpen;
     if (shops != shopWasOpen) say(shops ? HudArt::ShopOpen : HudArt::ShopClose);

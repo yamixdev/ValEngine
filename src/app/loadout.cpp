@@ -247,7 +247,7 @@ void App::loadHud() {
     if (!program.hud) return;
     gameHud.art.use(program.hud);
     countdown.load(gameHud.art.sounds[HudArt::CountdownSound]);
-    if (std::string e; program.menuSounds.empty() && program.menuSound.init(e))
+    if (std::string e; program.menuSounds.empty() && program.menuSound.init(e, AudioOutput::Menu))
         program.menuSounds.assign(gameHud.art.sounds.begin() + HudArt::MenuHover, gameHud.art.sounds.end());
 }
 

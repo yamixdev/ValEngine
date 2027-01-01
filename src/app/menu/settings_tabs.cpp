@@ -185,13 +185,19 @@ void App::audioPage() {
     kit.section("GAME");
     const auto volume = [&](const char* name, float& v) {
         float hundred = v * 100;
-        if (kit.slider(name, hundred, 0, 100, 0)) v = hundred / 100;
+        if (kit.slider(name, hundred, 0, 100, 0, nullptr, nullptr, "%")) v = hundred / 100;
     };
-    volume("Overall Volume", settings.volume);
+    volume("Master Volume", settings.volume);
+    volume("Effects Volume", settings.effectsVolume);
+    volume("UI Volume", settings.uiVolume);
+    volume("Voice Volume", settings.voiceVolume);
+    volume("Music Volume", settings.musicVolume);
+    const AudioMix mix{test.on ? test.volume : settings.volume, settings.effectsVolume, settings.uiVolume, settings.voiceVolume};
+    sound.setMix(mix);
+    program.menuSound.setMix(mix);
     kit.onOff("Announcer and Agent Voices", settings.narration);
     if (!hasSound) kit.note(soundError);
     kit.section("RHYTHM");
-    volume("Music Volume", settings.musicVolume);
     volume("Hit Volume", settings.hitVolume);
     if (kit.settled()) hitSound(Judgement::Perfect);
     std::vector<std::string> sounds;

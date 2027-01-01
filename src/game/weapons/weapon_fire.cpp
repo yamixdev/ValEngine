@@ -47,7 +47,7 @@ void Weapon::killSound(Sound& sound, bool head, bool plain) {
     if (plain) {
         const std::vector<int>& l = item_->base->kills;
         const bool played = onKill && onKill(kills + 1, head, 0);
-        if (!l.empty() && !played) sound.play(item_->base->events[size_t(l[std::min(size_t(kills), l.size() - 1)])]);
+        if (!l.empty() && !played) sound.play(item_->base->events[size_t(l[std::min(size_t(kills), l.size() - 1)])], 0, false, 1, AudioBus::Ui);
         return;
     }
     Package& p = item_->skinPack && (!item_->skinPack->kills.empty() || !item_->skinPack->voiceLines.empty()) ? *item_->skinPack : *item_->base;
@@ -56,7 +56,7 @@ void Weapon::killSound(Sound& sound, bool head, bool plain) {
     // the banner and its sound are those of the variant on the weapon; the kill that ends the round has already swapped it
     const std::vector<int>& l = f && !f->kills.empty() ? f->kills : p.kills;
     const bool alreadyPlayed = onKill && onKill(kills + 1, head, item_->skinPack ? item_->skinPack->fx.isNew : 0);
-    if (!l.empty() && !alreadyPlayed) sound.play(p.events[size_t(l[std::min(size_t(kills), l.size() - 1)])]);
+    if (!l.empty() && !alreadyPlayed) sound.play(p.events[size_t(l[std::min(size_t(kills), l.size() - 1)])], 0, false, 1, AudioBus::Ui);
     // Skin voice: the rarest line that fits. The game rolls when to speak; always trying to is our choice.
     if (item_->skinPack && !item_->skinPack->voice.empty()) {
         const std::string tally = std::to_string(kills + 1);
@@ -117,7 +117,7 @@ void Weapon::fire(bool alt, const ShotState& e, const Vec3& eye, float yaw, floa
         int s = p.shot[alt && !e.aiming ? 2 : e.aiming ? 1 : 0];
         if (s < 0) s = p.shot[0];
         if (const Line* f = line(); f && f->shot >= 0) s = f->shot;
-        if (s >= 0) sound.play(p.events[size_t(s)]);
+        if (s >= 0) sound.play(p.events[size_t(s)], 0, false, 1, AudioBus::Weapon);
     }
     auto direction = [&](float v, float l) {
         const float g = yaw + l * kRad, h = tilt + v * kRad;
@@ -223,7 +223,7 @@ void Weapon::update(float dt, const WeaponButtons& b, ShotState state, const Vec
             for (const auto& s : at->sounds)
                 if (s.first > tSound_ && s.first <= t) {
                     SoundEvent& e = at->owner->events[size_t(s.second)];
-                    sound.play(e, 0, true);
+                    sound.play(e, 0, true, 1, AudioBus::Weapon);
                     attached_.push_back(&e);
                 }
         tSound_ = t;
@@ -231,7 +231,7 @@ void Weapon::update(float dt, const WeaponButtons& b, ShotState state, const Vec
     // what the hands do to the weapon after a shot: the bolt of the Operator, the lever of the Marshal, the pump of the Bucky
     if (const Anim* shot = action_.empty() && tArmShot_ < 90 ? anim(armShot_, 0) : nullptr)
         for (const auto& s : shot->sounds)
-            if (s.first > armBefore && s.first <= tArmShot_) sound.play(shot->owner->events[size_t(s.second)]);
+            if (s.first > armBefore && s.first <= tArmShot_) sound.play(shot->owner->events[size_t(s.second)], 0, false, 1, AudioBus::Weapon);
     auto refill = [&](int q) {
         q = std::min({q, n.magazine - bullets, reserve});
         bullets += q;
@@ -301,7 +301,7 @@ void Weapon::update(float dt, const WeaponButtons& b, ShotState state, const Vec
                     if (s.action == action_) ofLine.push_back(s);
             auto plays = [&](Package& d, const ActionSound& s) {
                 SoundEvent& e = d.events[size_t(s.sound)];
-                sound.play(e, s.lag, true);
+                sound.play(e, s.lag, true, 1, AudioBus::Weapon);
                 sounding_.push_back({&e, s.tail});
             };
             if (!ofLine.empty())
@@ -313,7 +313,7 @@ void Weapon::update(float dt, const WeaponButtons& b, ShotState state, const Vec
                 for (const auto& v : item_->skinPack->voice)
                     if (v.action == action_) {
                         SoundEvent& e = item_->skinPack->events[size_t(v.sound)];
-                        sound.play(e, 0, true);
+                        sound.play(e, 0, true, 1, AudioBus::Voice);
                         attached_.push_back(&e);
                     }
         }

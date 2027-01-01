@@ -370,7 +370,7 @@ bool App::frame() {
     readKeys();
     drillKeys();
     if (rhythm) {
-        rhythm->update(dt, isPlaying && !ui.shopOpen, test.on ? test.volume : settings.musicVolume, settings);
+        rhythm->update(dt, isPlaying && !ui.shopOpen, musicGain(test.on ? test.volume : settings.volume, settings.musicVolume), settings);
         if (isPlaying && !ui.shopOpen && clicked[ActReload]) rhythm->restart();
         if (isPlaying && !ui.shopOpen && rhythm->isCounting()) countdown.update(sound, rhythm->wait());
         else countdown.reset();
@@ -401,7 +401,7 @@ bool App::frame() {
     if (isPlaying && (drill || !ui.shopOpen)) narrate();
     if (test.on) testSequence();
     updateChat();
-    sound.update(test.on ? test.volume : settings.volume);
+    sound.update({test.on ? test.volume : settings.volume, settings.effectsVolume, settings.uiVolume, settings.voiceVolume});
     menuSounds();
     if (test.on) testSound();
 

@@ -1,5 +1,6 @@
 // Plays sounds with XAudio2: each event adds several voices, and each voice rolls a variation without repeating the last.
 #pragma once
+#include "engine/audio/audio_mix.h"
 #include <memory>
 #include <string>
 #include <vector>
@@ -37,28 +38,29 @@ class Sound {
 public:
     Sound();
     ~Sound();
-    bool init(std::string& error);
+    bool init(std::string& error, AudioOutput output = AudioOutput::Game);
     // repeats: the sound's own repetition applies; the caller must stop it later
-    void play(SoundEvent& e, float lag = 0, bool repeats = false, float gain = 1);
+    void play(SoundEvent& e, float lag = 0, bool repeats = false, float gain = 1, AudioBus bus = AudioBus::Effects);
     // Changes what is already playing: how much of each voice of the event is heard, and its pitch.
     void shape(const SoundEvent& e, const std::vector<float>& gains, const std::vector<float>& cents, int which = 0);
-    void playApart(SoundEvent& e, float volume);  // with a volume of its own: update() does not change it
+    void playApart(SoundEvent& e, float volume);  // extra UI gain; still subject to the master, UI bus and limiter
     void stopLoops(const SoundEvent& e);  // only stops what loops; a sound that plays once finishes by itself
     // Sound at a point of the map: gain of each voice by distance and side from -1 (left) to 1 (right).
-    void playDistant(SoundEvent& e, const std::vector<std::vector<float>>& curves, float dist, float side, const Muffle& muffle = {});
+    void playDistant(SoundEvent& e, const std::vector<std::vector<float>>& curves, float dist, float side, const Muffle& muffle = {}, AudioBus bus = AudioBus::Effects);
     // One long enough for who hears it to walk meanwhile: call follow on every frame. from: seconds of it that are already gone.
     // which: of several of the same sound, each one in its place.
     void playFollowed(SoundEvent& e, const std::vector<std::vector<float>>& curves, float dist, float side, float from = 0, int which = 0);
     void follow(const SoundEvent& e, const std::vector<std::vector<float>>& curves, float dist, float side, int which = 0);
     void stop(const SoundEvent& e);  // the sound tied to an action that ended
     void stop(const SoundEvent& e, int which);
-    void update(float volume);  // of everything but playApart; call once per frame
+    void setMix(const AudioMix& mix);  // set gains without advancing playback
+    void update(const AudioMix& mix);  // call once per frame
     void muteAll();  // stops everything; call before releasing the sounds of a weapon or bot
     int sounding() const;
     float peak() const;  // highest level of the last mixed block, after the limiter
 private:
     void voice(SoundVoice& v, float gain, float side, const SoundEvent* owner = nullptr, float lag = 0, bool repeats = false,
-        bool apart = false, const Muffle& muffle = {});
+        AudioBus bus = AudioBus::Effects, const Muffle& muffle = {});
     struct Data;
     std::unique_ptr<Data> d_;
 };

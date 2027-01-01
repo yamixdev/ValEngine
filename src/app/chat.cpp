@@ -63,7 +63,7 @@ void App::updateChat() {
         chat.say(Channel::System, "A new version is ready: Esc, then Update and restart", time);
     if (hasSound && gameHud.art.ready() && chat.last() != chatHeard) {
         if ((chatOpen || chatPopups()) && elapsed() > kTickFirst && time - chatTick > kTickAgain) {
-            sound.play(gameHud.art.sounds[HudArt::ChatTick]);
+            sound.play(gameHud.art.sounds[HudArt::ChatTick], 0, false, 1, AudioBus::Ui);
             chatTick = time;
         }
         chatHeard = chat.last();

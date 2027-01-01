@@ -44,6 +44,7 @@ struct VideoPlayer::Data {
     bool started = false, hasImage = false, onlySound = false, hasSound = false;
     std::filesystem::path file;
     double wanted = 0;  // last moment asked
+    double volume = 0;  // retained across source changes; never briefly play at the engine default of full volume
     std::string error;
 
     bool createTexture() {
@@ -97,6 +98,7 @@ void VideoPlayer::open(const std::filesystem::path& file, bool onlySound) {
         || FAILED(CoCreateInstance(CLSID_MFMediaEngineClassFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))
         || FAILED(factory->CreateInstance(onlySound ? MF_MEDIA_ENGINE_AUDIOONLY : 0, a.Get(), &d_->engine)))
         return fails("Windows could not create the video player");
+    d_->engine->SetVolume(d_->volume);
     P<IMFMediaEngineEx> ex;
     const BSTR name = SysAllocString(file.c_str());
     if (FAILED(d_->engine.As(&ex)) || FAILED(ex->SetSourceFromByteStream(bytes.Get(), name))) fails("Windows cannot play this video");
@@ -166,7 +168,10 @@ void VideoPlayer::setRate(double rate) {
     d_->engine->SetPlaybackRate(rate);
 }
 
-void VideoPlayer::setVolume(float volume) { if (d_->engine) d_->engine->SetVolume(std::clamp(double(volume), 0., 1.)); }
+void VideoPlayer::setVolume(float volume) {
+    d_->volume = std::isfinite(volume) ? std::clamp(double(volume), 0., 1.) : 0.;
+    if (d_->engine) d_->engine->SetVolume(d_->volume);
+}
 bool VideoPlayer::isReady() const { return d_->hasImage || d_->hasSound; }
 bool VideoPlayer::isOnlySound() const { return d_->onlySound; }
 bool VideoPlayer::isPlaying() const { return d_->engine && !d_->engine->IsPaused() && !d_->engine->IsEnded(); }

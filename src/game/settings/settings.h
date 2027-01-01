@@ -26,6 +26,7 @@ struct Settings {
     float musicVolume = .6f, musicOffset = 0;  // rhythm mode; offset in ms: positive for sound that reaches the ear late
     float musicVideo = 0, editorVideo = 1;  // the video of the song: behind the orbs while playing, and in the beatmap editor
     float editorSnap = 0;  // beatmap editor: orbs stick to the beat grid; off, orbs go exactly where they are put
+    float effectsVolume = 1, uiVolume = 1, voiceVolume = 1;
     float hitVolume = .6f, hitSound = 0;  // rhythm mode; hitSound: position in the list of hit_sounds.cpp
     float musicBanner = 0;  // kill banner on each perfect; off, as it covers the orbs
     float blood = 1;  // on bots: 1 blood, 0 sparks

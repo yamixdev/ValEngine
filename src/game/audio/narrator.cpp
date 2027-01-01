@@ -69,7 +69,7 @@ static float lasted(const SoundEvent& e) {
 
 void Narrator::play(Sound& sound, Mouth& mouth, std::shared_ptr<SoundEvent> line, int priority, double lag) {
     if (time_ < mouth.until && &mouth != &announcer_) sound.stop(*mouth.line);
-    sound.play(*line, float(lag));
+    sound.play(*line, float(lag), false, 1, AudioBus::Voice);
     if (keepsList) played += std::to_string(time_ + lag) + (&mouth == &announcer_ ? " announcer " : " " + agent_ + ' ') + line->name + '\n';
     const double until = time_ + lag + lasted(*line);
     mouth = {std::move(line), until, priority};
@@ -115,7 +115,7 @@ void Narrator::deathOf(Sound& sound, const std::string& agent, float dist, float
     if (!v) return;
     for (size_t i = 0; i < v->lines.size(); i++)
         if (v->lines[i].name == "death") {
-            sound.playDistant(v->lines[i], v->curves[i], dist, side);
+            sound.playDistant(v->lines[i], v->curves[i], dist, side, {}, AudioBus::Voice);
             if (keepsList) played += std::to_string(time_) + " enemy " + agent + " death\n";
         }
 }

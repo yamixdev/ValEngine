@@ -57,6 +57,6 @@ void HitSounds::play(Sound& sound, int which, Judgement judgement, float volume,
     if (judgement == Judgement::None || judgement == Judgement::Miss || volume <= 0) return;
     const size_t k = size_t(std::clamp(which, 0, count() - 1));
     const bool perfect = judgement == Judgement::Perfect;
-    if (kKinds[k].wave) sound.playApart(perfect ? made_[k].perfect : made_[k].ok, volume * volume);
-    else if (game.size() > 1) sound.playApart(game[perfect ? 1 : 0], volume * volume);
+    if (kKinds[k].wave) sound.playApart(perfect ? made_[k].perfect : made_[k].ok, sliderGain(volume));
+    else if (game.size() > 1) sound.playApart(game[perfect ? 1 : 0], sliderGain(volume));
 }

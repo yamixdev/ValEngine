@@ -141,7 +141,7 @@ void App::throwKnives(const AbilityShot& s) {
             if (hasSound) surfaceSounds.knife(sound, "", wall.surface, b.path.until);
         }
     }
-    if ((head || body) && hasSound) sound.play(botRenderer.sounds[head ? 1 : 0]);
+    if ((head || body) && hasSound) sound.play(botRenderer.sounds[head ? 1 : 0], 0, false, 1, AudioBus::Ui);
     if (dead.empty()) return;
     for (size_t i = 0; i < dead.size(); i++) {
         const Hit& hit = dead[i].first;
