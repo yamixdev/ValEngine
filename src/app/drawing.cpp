@@ -33,7 +33,7 @@ void App::renderWorld(bool advance) {
     else if (abilityInHand() && abilityView.isReady() && weapon.hands && !bots.fallen)
         abilityView.drawHands(renderer, inHands, *weapon.hands, *abilities,
             handsPace, slowly || player.height < settings.mov.height - 1, player.onGround);
-    else if (!editor && !bots.fallen && !level.isMenu) (hand == 2 ? knife : weapon).draw(renderer, view, light, air, sunVisible, sun);
+    else if (!editor && !bots.fallen && !level.isMenu) (hand == 2 ? knife : weapon).draw(renderer, view, light, air, sunVisible, sun, &level.world());
     if (usesAbilities() && !bots.fallen) abilityView.drawOver(renderer, spikeFrame);
     renderShowcase(light.exposure);
     const bool raw = Scene::study() > 0 && Scene::study() < 10;

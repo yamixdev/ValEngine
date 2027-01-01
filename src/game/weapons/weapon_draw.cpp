@@ -1,5 +1,6 @@
 // Loose magazine, casings and the drawing of the weapon on screen.
 #include "game/weapons/weapon_internal.h"
+#include "game/weapons/dropped_prop.h"
 #include <random>
 
 // Named place of a model: a bone, a socket or, unknown, its root.
@@ -119,32 +120,26 @@ void Weapon::release(std::vector<Matrix>& g, const Matrix& world, float dt) {
     }
 }
 
-// smaller: the game draws what fell with the scene's field of view, not the weapon's, so it shrinks when it leaves it.
-// Casings and magazines that left the weapon. Speed and cone come from the game; the magazine takes the hand's speed. Assumption:
-// with no ground hit, they vanish in the time the game declares (the magazine, in 1.5 s).
-void Weapon::fall(float dt, const Matrix& space, const std::vector<Matrix>& ga, const Matrix& worldB, float smallest) {
+// Loose magazine and casings keep the size, inherited animation velocity
+// and lifetime from their release event. Magazines additionally hit the map.
+void Weapon::fall(float dt, const Matrix& space, const std::vector<Matrix>& ga, const Matrix& worldB, float smallest,
+    const Camera& cam, const World* world) {
     auto rotate = [](Vec3 v, const Matrix& m) {
         return Vec3{v.x * m[0] + v.y * m[4] + v.z * m[8], v.x * m[1] + v.y * m[5] + v.z * m[9],
             v.x * m[2] + v.y * m[6] + v.z * m[10]};
     };
     for (Falling& c : falling_) {
+        const float h = std::min(dt, std::max(0.f, c.life - c.t));
         c.t += dt;
-        c.vel.z -= 980 * dt;
-        const float a = c.rotates * dt;
-        const Vec3 p{c.m[12], c.m[13], c.m[14]}, e = c.axis;
-        Matrix n = c.m;
-        for (int l = 0; l < 3; l++) {
-            const Vec3 v{c.m[l * 4], c.m[l * 4 + 1], c.m[l * 4 + 2]}, r = v * std::cos(a) + cross(e, v) * std::sin(a) + e
-                * (dot(e, v) * (1 - std::cos(a)));
-            n[l * 4] = r.x;
-            n[l * 4 + 1] = r.y;
-            n[l * 4 + 2] = r.z;
+        if (c.type && world) {
+            stepDroppedProp(c.m, c.vel, c.axis, c.rotates, c.resting, c.bounds, h, *world);
+        } else {
+            c.vel.z -= 980 * h;
+            c.m = spinDroppedProp(c.m, c.axis, c.rotates * h);
+            c.m[12] += c.vel.x * h;
+            c.m[13] += c.vel.y * h;
+            c.m[14] += c.vel.z * h;
         }
-        const Vec3 q = p + c.vel * dt;
-        n[12] = q.x;
-        n[13] = q.y;
-        n[14] = q.z;
-        c.m = n;
     }
     std::erase_if(falling_, [](const Falling& c) { return c.t > c.life; });
     Matrix magazine{};
@@ -180,9 +175,26 @@ void Weapon::fall(float dt, const Matrix& space, const std::vector<Matrix>& ga, 
             c.rotates = e.spin > 0 ? e.spin * kRad : 12 + 8 * u(rnd);
         }
         c.life = e.life > 0 ? std::max(e.life, .35f) : 1.5f;
-        for (int l = 0; l < 3; l++)
-            for (int k = 0; k < 3; k++) c.m[l * 4 + k] *= smallest;
+        // The scene FOV already makes detached magazines appear smaller.
+        // Keep the old scaling for casings, which still use weapon FOV.
+        if (!type || !world)
+            for (int l = 0; l < 3; l++)
+                for (int k = 0; k < 3; k++) c.m[l * 4 + k] *= smallest;
         c.vel = c.vel * smallest;
+        if (type && world) {
+            const Model& m = model(2);
+            c.bounds = {m.smallest, m.largest};
+            // Reproject the release point from weapon FOV into scene FOV.
+            // From then on the magazine has a fixed world-space position.
+            const float cy = std::cos(cam.yaw), sy = std::sin(cam.yaw), cp = std::cos(cam.tilt), sp = std::sin(cam.tilt);
+            const Vec3 forward{cy * cp, sy * cp, sp};
+            const Vec3 p{c.m[12], c.m[13], c.m[14]}, d = p - cam.eye;
+            const Vec3 along = forward * dot(d, forward);
+            const Vec3 q = cam.eye + along + (d - along) * (1 / std::max(smallest, .01f));
+            c.m[12] = q.x;
+            c.m[13] = q.y;
+            c.m[14] = q.z;
+        }
         falling_.push_back(c);
     }
     eject_.clear();
@@ -269,7 +281,7 @@ void Weapon::drawAir(Renderer& v, const Camera& cam, const Light& light, const V
     pi_.originals.depth(nullptr, nullptr);
 }
 
-void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3& air, float sunVisible, const Vec3& sun) {
+void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3& air, float sunVisible, const Vec3& sun, const World* world) {
     if (!item_ || away_ || (leaving_ && item_->name != requestedName_)) return;
     ID3D11DeviceContext* x = v.ctx();
     ModelFrame q{};
@@ -297,16 +309,12 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
     if (!noEffects && !display_) drawAir(v, cam, light, air, sunVisible, sun);
     // The weapon is drawn over the scene, with the depth cleared, so it does not go through walls.
     const bool inLens = scope();  // at full zoom the game hides the weapon and shows the scope border
-    v.clearDepth();
     Camera cam1 = cam;
     cam1.fovH = display_ ? cam.fovH : kWeaponFov;
     if (!num().zoom.empty())
         // in scopes the weapon's field of view only narrows together with the border; narrowing earlier would show the whole
         // weapon up to 14 times larger in the last frames of the opening. Swapping both on the same frame is our choice
         cam1.fovH += (aimingFov(item_->name, num().zoom[size_t(level_)].fov1P) - kWeaponFov) * (lens() ? float(inLens) : aim_);
-    cameraMatrix(cam1, v.aspect(), q.vp);
-    pi_.climb(x, pi_.cb.Get(), &q, sizeof q);
-    pi_.models(x);
     PaintFrame qp;
     qp.cam = cam;
     qp.fov = cam1.fovH;
@@ -317,7 +325,6 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
     qp.sun = sun;
     qp.sunColor = Vec3{1, .9f, .75f} * (light.sun * (.2f + .8f * sunVisible));
     qp.reflection = item_->base->reflection.Get();
-    pi_.originals.frame(x, qp);
     auto scratch = drawScratch_.acquire();
     auto& parts = scratch.parts();
     parts.reserve(16);
@@ -529,9 +536,49 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
             if (Matrix m; transformPoint(k ? mu.point + std::to_string(k + 1) : mu.point, ga, m))
                 attach(mu.bullet, package(1), m * worldA);
     fall(dtFx_, inSocket() * socket, gCommon, worldB,
-        std::tan(cam1.fovH * kRad / 2) / std::tan(cam.fovH * kRad / 2));
+        std::tan(cam1.fovH * kRad / 2) / std::tan(cam.fovH * kRad / 2), cam, world);
+    // Detached magazines belong to the scene: unlike the hands, they can be
+    // hidden by map geometry. Draw them before clearing scene depth.
+    if (world && std::ranges::any_of(falling_, [&](const Falling& c) { return c.type && c.owner == &package(1); })) {
+        PaintFrame sceneFrame = qp;
+        sceneFrame.fov = cam.fovH;
+        pi_.climb(x, pi_.cb.Get(), &q, sizeof q);
+        pi_.models(x);
+        pi_.originals.frame(x, sceneFrame);
+        pi_.originals.mark = 0;
+        const Model& m = model(2);
+        const Package& p = package(2);
+        const auto* swap = p.fx.wears.empty() ? nullptr : &p.fx.wears;
+        std::map<int, bool> levels;
+        for (const Falling& c : falling_)
+            if (c.type && c.owner == &package(1)) {
+                BoneMatrices bones{};
+                bones[0] = c.m;
+                pi_.draw(x, m, bones, p.mat, p.tex, p.pin, c.m, false, swap);
+            }
+        Painter::priorities(m, p.mat, p.pin, swap, levels);
+        if (!levels.empty()) {
+            pi_.originals.scene(v.copyScene());
+            ID3D11ShaderResourceView *z = nullptr, *mk = nullptr;
+            v.copyDepth(z, mk);
+            pi_.originals.depth(z, mk);
+            for (const auto& [priority, bends] : levels)
+                for (const Falling& c : falling_)
+                    if (c.type && c.owner == &package(1)) {
+                        BoneMatrices bones{};
+                        bones[0] = c.m;
+                        pi_.draw(x, m, bones, p.mat, p.tex, p.pin, c.m, true, swap, &priority);
+                    }
+            pi_.originals.depth(nullptr, nullptr);
+        }
+    }
+    v.clearDepth();
+    cameraMatrix(cam1, v.aspect(), q.vp);
+    pi_.climb(x, pi_.cb.Get(), &q, sizeof q);
+    pi_.models(x);
+    pi_.originals.frame(x, qp);
     for (const Falling& c : falling_)
-        if (c.owner == &package(1)) {
+        if (c.owner == &package(1) && (!c.type || !world)) {
             const Model* m = c.type ? &model(2) : &mu.released[0].m;
             attach(*m, package(c.type ? 2 : 1), c.m);
         }

@@ -103,7 +103,7 @@ public:
     bool noScopeDot = false;
     bool tracers = true;  // what the bullets leave in the air
     float crosshairOpacity() const { return recoil_.crosshairOpacity(); }
-    void draw(Renderer& v, const Camera& cam, const Light& light, const Vec3& air, float sunVisible, const Vec3& sun);
+    void draw(Renderer& v, const Camera& cam, const Light& light, const Vec3& air, float sunVisible, const Vec3& sun, const World* world = nullptr);
 
     // The weapon by itself in front of a camera that looks along x: nobody holds it, and it does nothing but its idle.
     struct Display {
@@ -575,6 +575,8 @@ private:
         Matrix m;
         Vec3 vel, axis;
         float rotates = 0, life = 0, t = 0;
+        Box bounds;
+        bool resting = false;
         const Package* owner = nullptr;
     };
 
@@ -594,7 +596,7 @@ private:
     Matrix previousMagazine_{};
     bool hasPrevious_ = false;
     void notify(const std::string& action, float from, float until, bool end);
-    void fall(float dt, const Matrix& space, const std::vector<Matrix>& ga, const Matrix& worldA, float smallest);
+    void fall(float dt, const Matrix& space, const std::vector<Matrix>& ga, const Matrix& worldA, float smallest, const Camera& cam, const World* world);
     bool transformPoint(const std::string& n, const std::vector<Matrix>& ga, Matrix& m) const;
     struct Sounding { SoundEvent* e; bool tail; };
     std::vector<Sounding> sounding_;
