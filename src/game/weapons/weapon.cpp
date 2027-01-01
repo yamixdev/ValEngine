@@ -74,10 +74,8 @@ int Weapon::receive(Sound& sound, std::string& error, bool waitFor) {
         quiet(sound);
         leaving_ = away_ = false;
         wasCut_ = false;
-        falling_.clear();
-        eject_.clear();
+        clearEjections();
         ofAction_.clear();
-        hasPrevious_ = false;
         flights_.clear();
         putOut();
         if (item_) ammo_[item_->name] = {bullets, reserve};
@@ -158,13 +156,24 @@ catch (const std::exception& e) {
     return false;
 }
 
+// Detached pieces are owned by the active viewmodel. It receives no draw
+// steps while holstered, so neither the pieces nor their previous pose
+// can be carried into a fresh equip or a restarted match.
+void Weapon::clearEjections() {
+    falling_.clear();
+    eject_.clear();
+    hasPrevious_ = false;
+}
+
 void Weapon::reset() {
+    clearEjections();
     ammo_.clear();
     zero();
 }
 
 void Weapon::forget() {
     if (reading_.valid()) return;
+    clearEjections();
     putOut();
     fx_.forget();
     item_.reset();
@@ -188,6 +197,7 @@ void Weapon::leaveTail(Sound& sound, SoundEvent& e) {
 
 void Weapon::store(Sound& sound) {
     if (!item_) return;
+    clearEjections();
     quiet(sound);
     away_ = true;
     draw_ = Draw::Normal;

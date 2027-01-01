@@ -13,10 +13,10 @@ struct Prop {
     Vec3 vel{};
     Vec3 axis{0, 1, 0};
     float spin = 2;
-    bool resting = false;
+    DroppedSupport support;
     Box bounds{{-2, -3, -15}, {2, 3, 5}};
     void step(float dt, const World& world) {
-        stepDroppedProp(at, vel, axis, spin, resting, bounds, dt, world);
+        stepDroppedProp(at, vel, axis, spin, support, bounds, dt, world);
     }
     float lowest(Vec3 n = {0, 0, 1}) const {
         float low = 1e30f;
@@ -36,7 +36,7 @@ int main() {
 
     Prop a;
     for (int i = 0; i < 90; ++i) a.step(1.f / 120, floor);
-    check("off-centre spinning magazine lands using mesh bounds", a.resting && a.lowest() >= 0 && a.lowest() < .2f);
+    check("off-centre spinning magazine lands using mesh bounds", a.support.resting && a.lowest() >= 0 && a.lowest() < .2f);
     const Matrix landed = a.at;
     a.step(.8f, floor);
     check("settled magazine does not spin, drift or sink", a.at == landed && dot(a.vel, a.vel) == 0 && a.spin == 0);
@@ -44,7 +44,7 @@ int main() {
     Prop b;
     b.vel.z = -1500;
     b.step(.5f, floor);
-    check("large frame interval does not tunnel", b.resting && b.lowest() >= 0 && b.lowest() < .2f);
+    check("large frame interval does not tunnel", b.support.resting && b.lowest() >= 0 && b.lowest() < .2f);
 
     World steps = floor;
     // Rebuild the world query after adding the raised step.
@@ -54,7 +54,7 @@ int main() {
     c.at[12] = 50;
     c.bounds = {{-1, -8, -4}, {1, 8, 1}};
     c.step(.8f, steps);
-    check("different mesh bounds land on raised step, not global floor", c.resting && c.lowest() >= 30 && c.lowest() < 30.2f);
+    check("different mesh bounds land on raised step, not global floor", c.support.resting && c.lowest() >= 30 && c.lowest() < 30.2f);
 
     World slope;
     const Vec3 p{-200, -200, -50}, q{200, -200, 50}, r{200, 200, 50}, s{-200, 200, -50};
@@ -65,7 +65,7 @@ int main() {
     d.vel = {40, 0, -20};
     d.step(.8f, slope);
     const Vec3 n = Vec3{-.25f, 0, 1} * (1 / std::sqrt(1.0625f));
-    check("slope contact keeps all bounds above tilted plane", d.resting && d.lowest(n) >= 0 && d.lowest(n) < .2f);
+    check("slope contact keeps all bounds above tilted plane", d.support.resting && d.lowest(n) >= 0 && d.lowest(n) < .2f);
 
     World wall = floor;
     wall.add(Box{{30, -100, 0}, {40, 100, 150}});
@@ -73,7 +73,7 @@ int main() {
     Prop e;
     e.vel.x = 300;
     e.step(.8f, wall);
-    check("wall contact does not stop falling and does not cross wall", e.resting && e.lowest() >= 0
+    check("wall contact does not stop falling and does not cross wall", e.support.resting && e.lowest() >= 0
         && e.lowest({-1, 0, 0}) >= -30);
 
     Prop f;
@@ -82,6 +82,20 @@ int main() {
     f.step(0, empty);
     check("paused draw does not move the prop", f.at == initial);
     f.step(.1f, empty);
-    check("empty world preserves airborne motion", !f.resting && f.at[14] < initial[14] && f.vel.z < 0);
+    check("empty world preserves airborne motion", !f.support.resting && f.at[14] < initial[14] && f.vel.z < 0);
+    World moving = floor;
+    moving.add({-100, -100, 30}, {100, -100, 30}, {0, 100, 30}, 0, 0, 0);
+    moving.prepare();
+    Prop g;
+    g.step(.8f, moving);
+    check("remembers a movable stair", g.support.resting && g.support.part == 0 && g.lowest() >= 30);
+    moving.movePart(0, 12, false);
+    g.step(.01f, moving);
+    check("rides a rising support", g.lowest() >= 42 && g.lowest() < 42.2f);
+    moving.movePart(0, 12, true);
+    g.step(.01f, moving);
+    check("falls after the support breaks", !g.support.resting && g.vel.z < 0);
+    g.step(.5f, moving);
+    check("lands on the static floor below", g.support.resting && g.lowest() >= 0 && g.lowest() < .2f);
     return failures != 0;
 }

@@ -4,6 +4,7 @@
 #include <ostream>
 #include "engine/render/model.h"
 #include "game/weapons/hands.h"
+#include "game/weapons/dropped_prop.h"
 #include "game/weapons/look_spring.h"
 #include "game/weapons/penetration.h"
 #include "game/weapons/recoil.h"
@@ -576,12 +577,13 @@ private:
         Vec3 vel, axis;
         float rotates = 0, life = 0, t = 0;
         Box bounds;
-        bool resting = false;
+        DroppedSupport support;
         const Package* owner = nullptr;
     };
 
     std::vector<Falling> falling_;
     std::vector<int> eject_;
+    void clearEjections();
     // Another one was asked for: this one is already out of the hand. It neither acts nor sounds, so the new one always goes through
     // its whole equip before the first shot.
     Draw draw_ = Draw::Normal;  // the next one

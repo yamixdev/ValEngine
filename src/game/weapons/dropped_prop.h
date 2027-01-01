@@ -15,13 +15,30 @@ inline Matrix spinDroppedProp(Matrix m, Vec3 axis, float angle) {
     return m;
 }
 
+struct DroppedSupport {
+    bool resting = false;
+    int part = -1;
+    float up = 0;
+};
+
 // Bound rotation per sweep. Sweeping the corners as well as the centre
 // prevents a long or off-centre magazine from sinking to its bone/pivot.
-inline void stepDroppedProp(Matrix& m, Vec3& vel, Vec3 axis, float& spin, bool& resting,
+inline void stepDroppedProp(Matrix& m, Vec3& vel, Vec3 axis, float& spin, DroppedSupport& support,
     const Box& bounds, float dt, const World& world) {
+    if (dt <= 0) return;
+    if (support.resting) {
+        if (support.part < 0) return;
+        float up = 0;
+        if (world.partOffset(support.part, up) && up >= support.up) {
+            m[14] += up - support.up;
+            support.up = up;
+            return;
+        }
+        support = {};  // broken or descending platform: fall to the next surface
+    }
     constexpr float kStep = 1.f / 30, kClearance = .05f;
     const Vec3 middle = (bounds.min + bounds.max) * .5f;
-    while (!resting && dt > 1e-6f) {
+    while (!support.resting && dt > 1e-6f) {
         const float h = std::min(dt, kStep);
         dt -= h;
         const Vec3 motion = (vel - Vec3{0, 0, 490 * h}) * h;
@@ -58,7 +75,8 @@ inline void stepDroppedProp(Matrix& m, Vec3& vel, Vec3 axis, float& spin, bool& 
         m[13] += correction.y;
         m[14] += correction.z;
         if (nearest.n.z > .45f) {
-            resting = true;
+            support = {true, nearest.part};
+            if (support.part >= 0) world.partOffset(support.part, support.up);
             vel = {};
         } else {
             // A wall/ceiling contact should not freeze a magazine in mid-air.

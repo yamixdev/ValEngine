@@ -100,7 +100,7 @@ void Weapon::notify(const std::string& action, float from, float until, bool end
         const Anim* a = anim(action, im);
         if (!a || (im == 2 && anim(action, 1) && !anim(action, 1)->banners.empty())) continue;
         for (const auto& v : a->banners) {
-            if (v.type >= 10)
+            if (v.type < 1 || v.type >= 10)
                 continue;  // curves: see turnOff()
             if (end ? !v.end || v.t <= until : v.t <= from || v.t > until) continue;
             if (v.type <= 2) eject_.push_back(v.type - 1);

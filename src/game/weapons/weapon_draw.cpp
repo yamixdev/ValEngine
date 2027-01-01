@@ -1,6 +1,5 @@
 // Loose magazine, casings and the drawing of the weapon on screen.
 #include "game/weapons/weapon_internal.h"
-#include "game/weapons/dropped_prop.h"
 #include <random>
 
 // Named place of a model: a bone, a socket or, unknown, its root.
@@ -132,7 +131,7 @@ void Weapon::fall(float dt, const Matrix& space, const std::vector<Matrix>& ga, 
         const float h = std::min(dt, std::max(0.f, c.life - c.t));
         c.t += dt;
         if (c.type && world) {
-            stepDroppedProp(c.m, c.vel, c.axis, c.rotates, c.resting, c.bounds, h, *world);
+            stepDroppedProp(c.m, c.vel, c.axis, c.rotates, c.support, c.bounds, h, *world);
         } else {
             c.vel.z -= 980 * h;
             c.m = spinDroppedProp(c.m, c.axis, c.rotates * h);
@@ -151,7 +150,7 @@ void Weapon::fall(float dt, const Matrix& space, const std::vector<Matrix>& ga, 
     for (int type : eject_) {
         const Package& p = package(1);
         const Ejects& e = p.mun.released[type];
-        if (!e.found || (type == 0 && !e.hasModel) || (type == 1 && (!found || !package(2).hasMagazine)) || falling_.size() > 40)
+        if (!e.found || (type == 0 && !e.hasModel) || (type == 1 && (!found || !package(2).hasMagazine)) || falling_.size() >= 40)
             continue;
         Falling c;
         c.type = type;

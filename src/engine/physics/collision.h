@@ -52,6 +52,12 @@ public:
     // t from 0 to 1. Normal: what stops bullets and sight; withInvisible: what stops the player
     RayHit raycast(Vec3 from, Vec3 until, bool withInvisible = false) const;
     void movePart(int part, float up, bool gone);  // up: from where its triangles were added
+    bool partOffset(int part, float& up) const {
+        if (part < 0 || size_t(part) + 1 >= parts_.size()) return false;
+        const auto& p = parts_[size_t(part) + 1];
+        up = p.up;
+        return !p.gone;
+    }
     std::vector<Stretch> through(Vec3 from, Vec3 until) const;  // every solid that stops bullets, by the order of its start
     // What hides without stopping anything: smoke. Whoever is inside one, or looks into it, sees only a little way.
     struct Veil { Vec3 center; float radius = 0; };
