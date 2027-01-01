@@ -223,7 +223,7 @@ void Weapon::update(float dt, const WeaponButtons& b, ShotState state, const Vec
             for (const auto& s : at->sounds)
                 if (s.first > tSound_ && s.first <= t) {
                     SoundEvent& e = at->owner->events[size_t(s.second)];
-                    sound.play(e, 0, true, 1, AudioBus::Weapon);
+                    sound.play(e, 0, true, 1, AudioBus::Weapon, AudioProfile::Handling);
                     attached_.push_back(&e);
                 }
         tSound_ = t;
@@ -231,7 +231,7 @@ void Weapon::update(float dt, const WeaponButtons& b, ShotState state, const Vec
     // what the hands do to the weapon after a shot: the bolt of the Operator, the lever of the Marshal, the pump of the Bucky
     if (const Anim* shot = action_.empty() && tArmShot_ < 90 ? anim(armShot_, 0) : nullptr)
         for (const auto& s : shot->sounds)
-            if (s.first > armBefore && s.first <= tArmShot_) sound.play(shot->owner->events[size_t(s.second)], 0, false, 1, AudioBus::Weapon);
+            if (s.first > armBefore && s.first <= tArmShot_) sound.play(shot->owner->events[size_t(s.second)], 0, false, 1, AudioBus::Weapon, AudioProfile::Handling);
     auto refill = [&](int q) {
         q = std::min({q, n.magazine - bullets, reserve});
         bullets += q;
@@ -301,7 +301,9 @@ void Weapon::update(float dt, const WeaponButtons& b, ShotState state, const Vec
                     if (s.action == action_) ofLine.push_back(s);
             auto plays = [&](Package& d, const ActionSound& s) {
                 SoundEvent& e = d.events[size_t(s.sound)];
-                sound.play(e, s.lag, true, 1, AudioBus::Weapon);
+                // Inspection effects may have an intentional musical sequence.
+                // Keep its existing level; normal handling effects get the SFX ceiling.
+                sound.play(e, s.lag, true, 1, AudioBus::Weapon, action_ == names::kInspect ? AudioProfile::Preserve : AudioProfile::Handling);
                 sounding_.push_back({&e, s.tail});
             };
             if (!ofLine.empty())

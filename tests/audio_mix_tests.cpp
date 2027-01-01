@@ -1,4 +1,5 @@
 #include "engine/audio/audio_mix.h"
+#include "engine/audio/sound.h"
 #include "game/settings/settings.h"
 #include <cmath>
 #include <filesystem>
@@ -51,4 +52,85 @@ int main() {
     const float g = categoryGain(AudioMix{}, AudioBus::Effects) * outputGain(.5f, AudioOutput::Game);
     const float left = .2f * g, right = .1f * g, distantLeft = .05f * g;
     CHECK(std::abs(left / right - 2) < .00001f && std::abs(distantLeft / left - .25f) < .00001f);
+
+    // Measure loud impulses and sustained tones differently, without ever
+    // increasing a quiet asset or rebalancing the layers of an event.
+    Variation pulse;
+    pulse.rate = 48000;
+    pulse.pcm.resize(4800);
+    pulse.pcm[111] = -32768;
+    Variation steady = pulse;
+    std::fill(steady.pcm.begin(), steady.pcm.end(), short(32767));
+    const auto impulse = measurePcm(pulse.pcm, pulse.channels, pulse.rate);
+    const auto dense = measurePcm(steady.pcm, steady.channels, steady.rate);
+    CHECK(impulse.peak == 1 && dense.peak > .999f && impulse.rms < .04f && dense.rms > .999f);
+    std::vector<short> stereo(4800 * 2);
+    for (size_t i = 1; i < stereo.size(); i += 2) stereo[i] = -32768;
+    CHECK(measurePcm(stereo, 2, 48000).peak == 1 && measurePcm(stereo, 2, 48000).rms == 1);
+    CHECK(measurePcm({}, 1, 48000).rms == 0);
+    CHECK(eventTrim({impulse.peak, impulse.rms}, AudioBus::Weapon) > eventTrim({dense.peak, dense.rms}, AudioBus::Weapon));
+    CHECK(eventTrim({.01f, .002f}, AudioBus::Weapon) == 1);
+    CHECK(eventTrim({0, 0}, AudioBus::Effects) == 1);
+    CHECK(eventTrim({.7f, .25f}, AudioBus::Weapon, AudioProfile::Handling) < eventTrim({.7f, .25f}, AudioBus::Weapon));
+    CHECK(eventTrim({.7f, .25f}, AudioBus::Effects, AudioProfile::Impact) < eventTrim({.7f, .25f}, AudioBus::Effects));
+    CHECK(eventTrim({2, 1}, AudioBus::Voice) == 1);
+    CHECK(eventTrim({2, 1}, AudioBus::Weapon, AudioProfile::Preserve) == 1);
+
+    SoundEvent event;
+    SoundVoice v;
+    v.gain = 1.5f;
+    // An unusually strong variant must be accounted for even if it is not first.
+    v.variations = {pulse, steady};
+    event.voices = {v, v, v};
+    event.measureLevels();
+    const auto together = event.levels(false);
+    CHECK(together.peak > 4.49f && together.rms > 2.59f);
+    const float trim = eventTrim(together, AudioBus::Weapon);
+    CHECK(0 < trim && trim < .2f);
+    CHECK(together.peak * trim * categoryGain(AudioMix{}, AudioBus::Weapon) < .3f);
+    // The single event coefficient preserves relative layers and spatial ratios.
+    CHECK(std::abs((.25f * trim) / (.5f * trim) - .5f) < .00001f);
+    CHECK(std::abs((.2f * trim * .1f) / (.2f * trim) - .1f) < .00001f);
+    event.voices[1].lag = .2f;
+    event.voices[2].lag = .4f;
+    event.measureLevels();
+    const auto apart = event.levels(false);
+    CHECK(apart.peak < 1.51f && apart.rms < 1.51f);
+    CHECK(eventTrim(apart, AudioBus::Weapon) > trim);
+    // Imported gain variation metadata may arrive after PCM was read.
+    event.voices[1].quieter = -2;
+    event.voices[1].louder = 6;
+    event.measureLevels();
+    CHECK(event.levels(false).peak > 2.9f);
+    // A repeating layer can overlap its own tail. Normal single-play estimates
+    // stay distinct, and cache invalidation works after a sample is sliced.
+    SoundEvent repeating;
+    v.variations[1].pcm.resize(9600, short(32767));
+    v.recovery = .06f;
+    v.times = 4;
+    repeating.voices = {v};
+    repeating.measureLevels();
+    CHECK(repeating.levels(true).peak > repeating.levels(false).peak * 2.5f);
+    CHECK(std::abs(repeating.levels(false, true).peak - repeating.levels(false).peak) < .001f);
+    repeating.voices[0].variations = {pulse};
+    repeating.measureLevels();
+    CHECK(repeating.levels(false).rms < .06f);
+    repeating.voices[0].times = 0;
+    repeating.voices[0].recovery = .1f;
+    repeating.voices[0].centMin = repeating.voices[0].centMax = -1200;
+    repeating.measureLevels();
+    CHECK(repeating.voices[0].seamlessLoop());
+    CHECK(std::abs(repeating.levels(true).peak - repeating.levels(false).peak) < .001f);
+
+    SoundEvent pitched;
+    v.variations = {steady};
+    v.recovery = 0;
+    v.times = 1;
+    pitched.voices = {v, v};
+    pitched.voices[1].lag = .18f;
+    pitched.voices[1].centMin = pitched.voices[1].centMax = 1200;
+    pitched.measureLevels();
+    // The queued silence is pitched too: the second layer can begin at .09s.
+    CHECK(pitched.levels(false).peak > 2.99f);
+    CHECK(pitched.levels(false, false, .2f).peak > 2.99f);
 }

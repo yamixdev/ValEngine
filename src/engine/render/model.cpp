@@ -133,6 +133,7 @@ SoundEvent readEvent(FileReader& l) {
             l.copy(s.pcm.data(), s.pcm.size() * 2);
         }
     }
+    e.measureLevels();  // one PCM scan during loading; never on the first shot
     return e;
 }
 

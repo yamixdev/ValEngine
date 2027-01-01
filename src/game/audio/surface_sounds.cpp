@@ -141,8 +141,9 @@ void SurfaceSounds::play(Sound& sound, const Line& line, int surface, float dist
     if (keepsList) played += line.kind + ' ' + line.moment + ' ' + std::to_string(surface) + ' ' + line.event + (w < 0 ? " silent\n" : "\n");
     if (w < 0) return;
     SoundEvent& s = e->second->sounds[size_t(w)];
-    if (dist < 0) sound.play(s);
-    else sound.playDistant(s, e->second->curves[size_t(w)], dist, side, muffle);
+    const auto profile = line.kind == "impact" || line.kind == "knife" ? AudioProfile::Impact : AudioProfile::Standard;
+    if (dist < 0) sound.play(s, 0, false, 1, AudioBus::Effects, profile);
+    else sound.playDistant(s, e->second->curves[size_t(w)], dist, side, muffle, AudioBus::Effects, profile);
 }
 
 Muffle SurfaceSounds::muffle(const std::string& event, float dist, float detour) const {

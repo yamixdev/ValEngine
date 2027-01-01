@@ -130,28 +130,29 @@ bool Sound::init(std::string& error, AudioOutput output) {
 
 static double now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
-// Repeats end to end, with nothing to roll: the output itself goes back to the start, without a gap.
-static bool circles(const SoundVoice& v) {
-    if (v.recovery <= 0 || v.times != 0 || v.crosses > 0 || v.variations.size() != 1) return false;
-    const Variation& s = v.variations[0];
-    return std::fabs(float(s.pcm.size()) / float(std::max(1, s.channels * s.rate)) - v.recovery) < .002f;
+static float trimOf(SoundEvent& e, AudioBus bus, AudioProfile profile, bool repeats, bool followed = false, float lag = 0) {
+    if (profile == AudioProfile::Preserve || bus == AudioBus::Voice) return 1;
+    return eventTrim(e.levels(repeats, followed, lag), bus, profile);
 }
 
-void Sound::play(SoundEvent& e, float lag, bool repeats, float gain, AudioBus bus) {
+void Sound::play(SoundEvent& e, float lag, bool repeats, float gain, AudioBus bus, AudioProfile profile) {
     if (repeats && (std::any_of(d_->laps.begin(), d_->laps.end(), [&](const auto& r) { return r.owner == &e; })
         || std::any_of(d_->voices.begin(), d_->voices.end(), [&](const auto& v) { return v.owner == &e && v.circles && v.stays(); })))
         return;  // already looping
+    gain *= trimOf(e, bus, profile, repeats, false, lag);  // same gain for every layer and every recovery lap
     for (SoundVoice& v : e.voices) {
         const bool r = repeats && v.recovery > 0;
         const size_t before = d_->voices.size();
         voice(v, gain, 0, &e, lag, r, bus);
         if (d_->voices.size() > before) d_->voices.back().part = int(&v - e.voices.data());
-        if (r && v.times != 1 && !circles(v))
+        if (r && v.times != 1 && !v.seamlessLoop())
             d_->laps.push_back({&v, &e, gain, now() + v.lag + lag + v.recovery, v.times > 0 ? v.times - 1 : -1, bus});
     }
 }
 
 void Sound::playApart(SoundEvent& e, float volume) {
+    // Rhythm's Perfect/OK feedback intentionally uses a separate authored
+    // volume relation. Its UI bus and master already provide the headroom.
     for (SoundVoice& v : e.voices) voice(v, volume, 0, &e, 0, false, AudioBus::Ui);
 }
 
@@ -237,9 +238,11 @@ static void place(IXAudio2SourceVoice* v, IXAudio2Voice* to, int channels, float
 
 void Sound::playFollowed(SoundEvent& e, const std::vector<std::vector<float>>& cs, float dist, float side, float from,
     int which) {
+    const float trim = trimOf(e, AudioBus::Effects, AudioProfile::Standard, false, true, -from);
     for (size_t i = 0; i < e.voices.size() && i < cs.size(); i++) {
         const size_t before = d_->voices.size();
-        voice(e.voices[i], 1, side, &e, -from, circles(e.voices[i]));
+        // Set the attenuation before Start(), not in the next processing pass.
+        voice(e.voices[i], trim, side, &e, -from, e.voices[i].seamlessLoop(), AudioBus::Effects, {}, volumeAt(cs[i], dist));
         if (d_->voices.size() == before) continue;
         d_->voices.back().layer = d_->voices.back().part = int(i);
         d_->voices.back().which = which;
@@ -257,15 +260,16 @@ void Sound::follow(const SoundEvent& e, const std::vector<std::vector<float>>& c
 }
 
 void Sound::playDistant(SoundEvent& e, const std::vector<std::vector<float>>& cs, float dist, float side,
-    const Muffle& muffle, AudioBus bus) {
+    const Muffle& muffle, AudioBus bus, AudioProfile profile) {
+    const float trim = trimOf(e, bus, profile, false);
     for (size_t i = 0; i < e.voices.size() && i < cs.size(); i++) {
         const float g = volumeAt(cs[i], dist);
-        if (g * e.voices[i].gain > .02f) voice(e.voices[i], g, side, &e, 0, false, bus, muffle);
+        if (g * e.voices[i].gain > .02f) voice(e.voices[i], g * trim, side, &e, 0, false, bus, muffle);
     }
 }
 
 void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner, float lag, bool repeats, AudioBus bus,
-    const Muffle& muffle) {
+    const Muffle& muffle, float initialDistance) {
     if (!d_->output) return;
     if (d_->voices.size() >= 160) {
         // the oldest leaves, as it is already near its end
@@ -308,10 +312,10 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
     b.AudioBytes = UINT32(s.pcm.size() * 2);
     b.pAudioData = reinterpret_cast<const BYTE*>((own ? *own : s.pcm).data());
     b.PlayBegin = gone;
-    const bool around = repeats && circles(v);
+    const bool around = repeats && v.seamlessLoop();
     if (around) b.LoopCount = XAUDIO2_LOOP_INFINITE;
     o->SubmitSourceBuffer(&b);
-    o->SetVolume(v.enters > 0 ? 0 : v.gain * gain);
+    o->SetVolume(v.enters > 0 ? 0 : v.gain * gain * initialDistance);
     if (side != 0) place(o, d_->bus(bus), s.channels, side);
     float ratio = 1;
     if (v.centMax != v.centMin || v.centMin != 0) {
@@ -330,6 +334,7 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
     fresh.channels = s.channels;
     fresh.bus = bus;
     fresh.vol = v.gain * gain;
+    fresh.distance = initialDistance;
     if (repeats && v.crosses > 0) {
         fresh.crosses = v.crosses;
         fresh.exits = now() + v.lag + lag + v.recovery;

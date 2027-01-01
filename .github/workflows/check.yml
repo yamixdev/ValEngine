@@ -30,6 +30,8 @@ jobs:
       - name: Test
         shell: powershell
         run: powershell -File tools/dev.ps1 test
+      - name: Measure mastering limiter on synthetic audio
+        run: ctest --test-dir build -C Release -V -R '^audio_limiter$'
       - name: Extractor
         shell: powershell
         run: powershell -File tools/dev.ps1 setup
