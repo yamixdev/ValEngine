@@ -105,6 +105,9 @@ bool loadMap(const std::wstring& file, MapCpu& m, std::string& error) try {
         l.copy(a.v.data(), a.v.size() * sizeof(Vertex));
         a.i.resize(ni);
         l.copy(a.i.data(), a.i.size() * 4);
+        // Puddle construction and scene occlusion both dereference these on the CPU.
+        for (uint32_t index : a.i)
+            if (index >= a.v.size()) throw std::runtime_error("bad mesh vertex index");
         a.s.resize(ns);
         l.copy(a.s.data(), a.s.size() * sizeof(SectionCpu));
         for (auto& s : a.s)

@@ -179,6 +179,10 @@ foreach(name abilities chat movement recoil bots crosshair rhythm light attack_d
   add_test(NAME ${name} COMMAND ${name}_tests)
   target_link_options(${name}_tests PRIVATE /STACK:8388608)  # they keep whole matches in main
 endforeach()
+set_tests_properties(load_ownership PROPERTIES TIMEOUT 30)
+add_executable(map_file_tests tests/map_file_tests.cpp)
+target_link_libraries(map_file_tests PRIVATE val_engine)
+add_test(NAME map_file COMMAND map_file_tests)
 # Real D3D11 query lifetime on a headless software device; no assets or game window.
 add_executable(gpu_timer_warp_tests tests/gpu_timer_warp_tests.cpp)
 target_link_libraries(gpu_timer_warp_tests PRIVATE val_engine)

@@ -13,7 +13,7 @@ struct FileReader {
 
     void copy(void* d, size_t n) {
         if (n > b.size() - p) throw std::runtime_error("truncated file");
-        std::memcpy(d, b.data() + p, n);
+        if (n) std::memcpy(d, b.data() + p, n);
         p += n;
     }
 

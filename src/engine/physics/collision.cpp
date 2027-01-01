@@ -43,18 +43,35 @@ void World::joinBodies() {
         Vec3 p;
         uint32_t tri = ~0u;
     };
-    const size_t room = std::bit_ceil(tri_.size() * 2 + 16);
-    std::vector<Corner> seen(room);
+    std::vector<Corner> seen(std::bit_ceil(tri_.size() * 2 + 16));
+    const auto bucket = [&](const Vec3& p, uint32_t i) {
+        uint64_t h = tri_[i].part;
+        for (const float f : {p.x, p.y, p.z}) h = (h ^ std::bit_cast<uint32_t>(f)) * 0x9E3779B97F4A7C15ull, h ^= h >> 32;
+        return size_t(h) & (seen.size() - 1);
+    };
+    size_t used = 0;
     for (uint32_t i = 0; i < tri_.size(); i++)
         for (const Vec3& v : {tri_[i].a, tri_[i].b, tri_[i].c}) {
             const Vec3 p{v.x + 0.f, v.y + 0.f, v.z + 0.f};  // -0 is 0
-            uint64_t h = tri_[i].part;
-            for (const float f : {p.x, p.y, p.z}) h = (h ^ std::bit_cast<uint32_t>(f)) * 0x9E3779B97F4A7C15ull, h ^= h >> 32;
-            size_t k = size_t(h) & (room - 1);
+            size_t k = bucket(p, i);
             while (seen[k].tri != ~0u && !(seen[k].p.x == p.x && seen[k].p.y == p.y && seen[k].p.z == p.z && tri_[seen[k].tri].part == tri_[i].part))
-                k = (k + 1) & (room - 1);
-            if (seen[k].tri == ~0u) seen[k] = {p, i};
-            else parent[root(i)] = root(seen[k].tri);
+                k = (k + 1) & (seen.size() - 1);
+            if (seen[k].tri != ~0u) {
+                parent[root(i)] = root(seen[k].tri);
+                continue;
+            }
+            seen[k] = {p, i};
+            // Disconnected triangles can contribute three distinct corners each. Keep free
+            // slots for probing without enlarging the common shared-vertex case.
+            if (++used == seen.size() * 3 / 4 && used < tri_.size() * 3) {
+                std::vector<Corner> old(seen.size() * 2);
+                seen.swap(old);
+                for (const Corner& c : old) if (c.tri != ~0u) {
+                    size_t slot = bucket(c.p, c.tri);
+                    while (seen[slot].tri != ~0u) slot = (slot + 1) & (seen.size() - 1);
+                    seen[slot] = c;
+                }
+            }
         }
     for (uint32_t i = 0; i < tri_.size(); i++) tri_[i].body = root(i);
 }

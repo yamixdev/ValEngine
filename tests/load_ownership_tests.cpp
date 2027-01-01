@@ -16,6 +16,17 @@ namespace {
 }
 
 int main() {
+    // 22 isolated triangles need 66 slots. A fixed bit_ceil(2 * 22 + 16)
+    // table has only 64, so probing for the 65th corner used to hang.
+    World isolated;
+    for (int i = 0; i < 22; ++i) {
+        const float x = float(i * 10);
+        isolated.add({x, 0, 0}, {x, 6, 0}, {x, 0, 6}, 0, i);
+    }
+    isolated.prepare();
+    check("isolated collision triangles finish preparing and remain distinct",
+        isolated.through({-1, 1, 1}, {211, 1, 1}).size() == 22);
+
     // Two unaligned triangles followed by two distinct surface bytes, as stored in each group.
     FileReader reader;
     reader.b.resize(1);

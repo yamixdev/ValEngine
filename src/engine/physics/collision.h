@@ -1,5 +1,6 @@
 // Collision of the player capsule with triangles, using a grid on the XY plane.
 #pragma once
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
