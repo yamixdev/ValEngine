@@ -13,6 +13,19 @@ struct Variation {
     std::vector<short> pcm;
 };
 
+// XAudio2 counts frames, not interleaved samples. A nonzero PlayBegin
+// requires an explicit PlayLength. Seamless loops resume in the current lap.
+struct PlaybackRegion { uint32_t first = 0, length = 0; };
+inline PlaybackRegion playbackRegion(const Variation& s, float delay, bool loop) {
+    if (s.channels < 1 || s.channels > 2 || s.rate <= 0 || !std::isfinite(delay)) return {};
+    const size_t count = s.pcm.size() / size_t(s.channels);
+    if (!count || count > UINT32_MAX || s.pcm.size() % size_t(s.channels)) return {};
+    const double skip = std::floor(std::max(0., -double(delay)) * s.rate);
+    if (!loop && skip >= count) return {};
+    const auto first = uint32_t(loop ? std::fmod(skip, double(count)) : skip);
+    return {first, uint32_t(count) - first};
+}
+
 struct SoundVoice {
     float gain = 1, lag = 0, centMin = 0, centMax = 0;
     float quieter = 0, louder = 0;  // dB: how much the volume of each play varies
@@ -55,8 +68,7 @@ struct SoundEvent {
         if (!measured) measureLevels();
         auto& cached = envelopes[followed ? 2 : repeats ? 1 : 0];
         if (extraLag == 0 && cached) return *cached;
-        std::vector<AudioLevelSpan> spans;
-        spans.reserve(voices.size());
+        AudioLevelSweep sweep(voices.size());
         for (const SoundVoice& v : voices) {
             if (v.measured.seconds <= 0 || !std::isfinite(v.gain) || !std::isfinite(v.lag)) continue;
             const float randomDb = v.quieter < v.louder && std::isfinite(v.louder) ? v.louder : 0.f;
@@ -87,9 +99,9 @@ struct SoundEvent {
                 else end = std::numeric_limits<double>::infinity();
             }
             const double rms = v.measured.rms * gain;
-            spans.push_back({begin, end, v.measured.peak * gain * copies, rms * rms * copies});
+            sweep.add(begin, end, v.measured.peak * gain * copies, rms * rms * copies);
         }
-        const AudioLevels result = overlappingLevels(spans);
+        const AudioLevels result = sweep.levels();
         if (extraLag == 0) cached = result;
         return result;
     }
@@ -101,7 +113,7 @@ struct Muffle {
     float dull = kClear, low = kClear, high = kClear, gain = 0;
     bool clear() const { return dull >= kClear && low >= kClear && (high >= kClear || gain > -.1f); }
 };
-std::vector<short> muffled(const Variation& s, const Muffle& m);
+std::vector<float> muffled(const Variation& s, const Muffle& m);
 
 class Sound {
 public:

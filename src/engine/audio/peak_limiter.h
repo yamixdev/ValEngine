@@ -14,14 +14,14 @@ public:
     static constexpr float kReleaseSeconds = .05f;
 
     void prepare(unsigned sampleRate) {
-        release_ = 1.f - std::exp(-1.f / (kReleaseSeconds * std::max(sampleRate, 1u)));
+        release_ = -std::expm1(-1. / (double(kReleaseSeconds) * std::max(sampleRate, 1u)));
         reset();
     }
     void reset() { gain_ = 1; }
-    float gain() const { return gain_; }
+    float gain() const { return float(gain_); }
 
     void silence(size_t frames) {
-        gain_ = 1.f - (1.f - gain_) * float(std::pow(1. - release_, double(frames)));
+        gain_ = 1. - (1. - gain_) * std::pow(1. - release_, double(frames));
         settle();
     }
 
@@ -36,11 +36,12 @@ public:
                 peak = std::max(peak, std::abs(sample));
             }
             const float allowed = peak > kCeiling ? kCeiling / peak : 1.f;
-            gain_ = clean(std::min(allowed, gain_ + (1.f - gain_) * release_));
+            gain_ = std::min(double(allowed), gain_ + (1. - gain_) * release_);
             if (allowed == 1) settle();
+            const float scale = clean(float(gain_));
             for (size_t c = 0; c < channels; ++c) {
                 const float sample = clean(in[frame * channels + c]);
-                out[frame * channels + c] = clean(std::clamp(sample * gain_, -kCeiling, kCeiling));
+                out[frame * channels + c] = clean(std::clamp(sample * scale, -kCeiling, kCeiling));
             }
         }
     }
@@ -49,5 +50,6 @@ private:
     // and could propagate NaNs or trigger denormal DSP slow paths.
     static float clean(float x) { return std::isfinite(x) && std::abs(x) >= std::numeric_limits<float>::min() ? x : 0.f; }
     void settle() { if (gain_ >= .9999f) gain_ = 1; }
-    float gain_ = 1.f, release_ = .00041658f; // 48 kHz until prepared
+    // At 96 kHz and above a float release increment can round away before settle().
+    double gain_ = 1., release_ = .00041658; // 48 kHz until prepared
 };

@@ -69,6 +69,22 @@ int main() {
     for (size_t i = 1; i < stereo.size(); i += 2) stereo[i] = -32768;
     CHECK(measurePcm(stereo, 2, 48000).peak == 1 && measurePcm(stereo, 2, 48000).rms == 1);
     CHECK(measurePcm({}, 1, 48000).rms == 0);
+    Variation resumed{2, 48000, std::vector<short>(96000)};
+    const auto tail = playbackRegion(resumed, -.25f, false);
+    CHECK(tail.first == 12000 && tail.length == 36000);
+    CHECK(playbackRegion(resumed, -1, false).length == 0);
+    const auto loop = playbackRegion(resumed, -3.25f, true);
+    CHECK(loop.first == tail.first && loop.length == tail.length);
+    CHECK(playbackRegion(resumed, 1, false).length == 48000);
+    resumed.pcm.pop_back();
+    CHECK(playbackRegion(resumed, 0, true).length == 0);
+
+    // A two-pole filter overshoots a full-scale step. No clipping or channel
+    // bleed may occur before the spatial gain and the linked guard.
+    const auto low = muffled({2, 48000, stereo}, Muffle{2000});
+    CHECK(low.size() == stereo.size());
+    CHECK(low[33] < -1.04f && low[33] > -1.05f);
+    for (size_t i = 0; i < low.size(); i += 2) CHECK(low[i] == 0);
     CHECK(eventTrim({impulse.peak, impulse.rms}, AudioBus::Weapon) > eventTrim({dense.peak, dense.rms}, AudioBus::Weapon));
     CHECK(eventTrim({.01f, .002f}, AudioBus::Weapon) == 1);
     CHECK(eventTrim({0, 0}, AudioBus::Effects) == 1);
@@ -76,6 +92,14 @@ int main() {
     CHECK(eventTrim({.7f, .25f}, AudioBus::Effects, AudioProfile::Impact) < eventTrim({.7f, .25f}, AudioBus::Effects));
     CHECK(eventTrim({2, 1}, AudioBus::Voice) == 1);
     CHECK(eventTrim({2, 1}, AudioBus::Weapon, AudioProfile::Preserve) == 1);
+    for (size_t layers : {1u, 16u, 17u, 160u}) {
+        AudioLevelSweep sweep(layers);
+        for (size_t i = 0; i < layers; ++i) sweep.add(0, .1, .125, .0625);
+        sweep.add(.1, .2, .125, .0625);
+        const auto bound = sweep.levels();
+        CHECK(bound.peak == float(layers) * .125f);
+        CHECK(std::abs(bound.rms - .25f * std::sqrt(float(layers))) < .00001f);
+    }
 
     SoundEvent event;
     SoundVoice v;
@@ -163,4 +187,11 @@ int main() {
     limiter.reset(); limiter.process(signal, one, 4, 2);
     limiter.reset(); limiter.process(signal, split, 1, 2); limiter.process(signal + 2, split + 2, 3, 2);
     for (size_t i = 0; i < 8; ++i) CHECK(one[i] == split[i] && std::abs(one[i]) <= PeakLimiter::kCeiling);
+    for (const unsigned rate : {48000u, 96000u, 192000u}) {
+        limiter.prepare(rate);
+        std::vector<float> sustained(rate, .125f);
+        sustained[0] = 2;
+        limiter.process(sustained.data(), sustained.data(), sustained.size(), 1);
+        CHECK(limiter.gain() == 1 && sustained.back() == .125f);
+    }
 }

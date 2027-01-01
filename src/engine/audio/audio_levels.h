@@ -38,33 +38,49 @@ inline PcmLevels measurePcm(std::span<const short> pcm, int channels, int rate) 
     return r;
 }
 
-struct AudioLevelSpan {
-    double begin = 0, end = 0;
-    double peak = 0, energy = 0;  // summed absolute peak bound and RMS power estimate
-};
-
-inline AudioLevels overlappingLevels(std::span<const AudioLevelSpan> spans) {
-    // Bound the simultaneously audible layers, not a sum of every clip in a
-    // long sequence. For peak assume coherent addition; for RMS use the
-    // energy estimate of independent layers. The final limiter remains a
-    // guard for correlated material, resampling, and simultaneous events.
+// Build the sweep directly, without allocating span and edge vectors on
+// each delayed play. Only unusually large events need heap storage.
+class AudioLevelSweep {
     struct Edge { double at, peak, energy; };
-    std::vector<Edge> edges;
-    edges.reserve(spans.size() * 2);
-    for (const auto& s : spans) {
-        if (!(s.end > s.begin)) continue;
-        edges.push_back({s.begin, s.peak, s.energy});
-        edges.push_back({s.end, -s.peak, -s.energy});
+    static constexpr size_t kLocalLayers = 16;
+    Edge local_[kLocalLayers * 2];
+    std::vector<Edge> large_;
+    size_t count_ = 0;
+public:
+    explicit AudioLevelSweep(size_t layers) {
+        if (layers > kLocalLayers) large_.reserve(layers * 2);
     }
-    std::sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& b) { return a.at < b.at; });
-    double peak = 0, power = 0, largestPeak = 0, largestPower = 0;
-    for (size_t i = 0; i < edges.size();) {
-        const double at = edges[i].at;
-        // A clip ending when another begins does not overlap.
-        do { peak += edges[i].peak; power += edges[i++].energy; }
-        while (i < edges.size() && edges[i].at == at);
-        largestPeak = std::max(largestPeak, peak);
-        largestPower = std::max(largestPower, power);
+    void add(double begin, double end, double peak, double energy) {
+        if (!(end > begin)) return;
+        const Edge start{begin, peak, energy}, stop{end, -peak, -energy};
+        if (count_ < kLocalLayers * 2 && !large_.capacity()) {
+            local_[count_++] = start;
+            local_[count_++] = stop;
+        } else {
+            if (count_) {
+                large_.assign(local_, local_ + count_);
+                count_ = 0;
+            }
+            large_.push_back(start);
+            large_.push_back(stop);
+        }
     }
-    return {float(largestPeak), float(std::sqrt(largestPower))};
-}
+    AudioLevels levels() {
+        // Bound the simultaneously audible layers, not a sum of every clip in a
+        // long sequence. For peak assume coherent addition; for RMS use the
+        // energy estimate of independent layers. The final limiter remains a
+        // guard for correlated material, resampling, and simultaneous events.
+        auto edges = count_ ? std::span<Edge>(local_, count_) : std::span<Edge>(large_);
+        std::sort(edges.begin(), edges.end(), [](const Edge& a, const Edge& b) { return a.at < b.at; });
+        double peak = 0, power = 0, largestPeak = 0, largestPower = 0;
+        for (size_t i = 0; i < edges.size();) {
+            const double at = edges[i].at;
+            // A clip ending when another begins does not overlap.
+            do { peak += edges[i].peak; power += edges[i++].energy; }
+            while (i < edges.size() && edges[i].at == at);
+            largestPeak = std::max(largestPeak, peak);
+            largestPower = std::max(largestPower, power);
+        }
+        return {float(largestPeak), float(std::sqrt(largestPower))};
+    }
+};

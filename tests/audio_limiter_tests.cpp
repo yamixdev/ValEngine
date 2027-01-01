@@ -64,8 +64,7 @@ static Reading probe(float amplitude, bool useInPlace) {
         XAPO_PROCESS_BUFFER_PARAMETERS in{data.data(), XAPO_BUFFER_VALID, frames};
         XAPO_PROCESS_BUFFER_PARAMETERS out{inplace ? data.data() : output.data(), XAPO_BUFFER_VALID, frames};
         effect->Process(1, &in, 1, &out, TRUE);
-        if (out.BufferFlags == XAPO_BUFFER_SILENT) continue;
-        if (out.ValidFrameCount > frames) return r;
+        if (out.BufferFlags != XAPO_BUFFER_VALID || out.ValidFrameCount != frames) return r;
         const auto& result = inplace ? data : output;
         for (size_t i = 0; i < size_t(out.ValidFrameCount) * 2; ++i) {
             if (!std::isfinite(result[i])) return r;
@@ -75,6 +74,30 @@ static Reading probe(float amplitude, bool useInPlace) {
         for (size_t i = 0; i < out.ValidFrameCount; ++i)
             if (std::abs(result[i * 2] * .5f + result[i * 2 + 1]) > .00001f) return r;
     }
+    // Alternate overload between channels, then bypass and restore processing.
+    // Shape changes must be linked, including across XAPO processing passes.
+    XAPO_PROCESS_BUFFER_PARAMETERS in{data.data(), XAPO_BUFFER_VALID, 2};
+    XAPO_PROCESS_BUFFER_PARAMETERS out{useInPlace ? data.data() : output.data(), XAPO_BUFFER_VALID, 0};
+    const auto& actual = useInPlace ? data : output;
+    data[0] = 4; data[1] = -1; data[2] = .5f; data[3] = -8;
+    effect->Process(1, &in, 1, &out, TRUE);
+    if (out.ValidFrameCount != 2 || std::abs(actual[0] - .98f) > .00001f || std::abs(actual[1] + .245f) > .00001f
+        || std::abs(actual[2] - .06125f) > .00001f || std::abs(actual[3] + .98f) > .00001f) return r;
+    in.BufferFlags = XAPO_BUFFER_SILENT;
+    in.ValidFrameCount = frames;
+    for (int k = 0; k < 60; ++k) {
+        effect->Process(1, &in, 1, &out, TRUE);
+        if (out.BufferFlags != XAPO_BUFFER_SILENT || out.ValidFrameCount != frames) return r;
+    }
+    in.BufferFlags = XAPO_BUFFER_VALID;
+    in.ValidFrameCount = 1;
+    data[0] = .01f; data[1] = -.02f;
+    effect->Process(1, &in, 1, &out, TRUE);
+    if (out.BufferFlags != XAPO_BUFFER_VALID || actual[0] != .01f || actual[1] != -.02f) return r;
+    data[0] = 2; data[1] = -1;
+    effect->Process(1, &in, 1, &out, FALSE);
+    if (actual[0] != 2 || actual[1] != -1) return r;
+    effect->Reset();
     // Reject a malformed buffer count without reading beyond either buffer.
     XAPO_PROCESS_BUFFER_PARAMETERS badIn{data.data(), XAPO_BUFFER_VALID, frames + 1};
     XAPO_PROCESS_BUFFER_PARAMETERS badOut{output.data(), XAPO_BUFFER_VALID, frames};

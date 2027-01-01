@@ -37,7 +37,7 @@ struct Sound::Data {
             if (goes > 0) left = t;
             else vanishes = quickly;
         }
-        std::unique_ptr<std::vector<short>> own;  // what it plays, when it is not the sound as it was read
+        std::vector<float> own;  // filtered PCM, kept alive until DestroyVoice
     };
 
     // missing: -1 endless
@@ -93,6 +93,7 @@ Sound::~Sound() { d_->shutdown(); }
 bool Sound::init(std::string& error, AudioOutput output) {
     if (d_->output) return true;
     d_->resetMix();
+    d_->voices.reserve(160);
     d_->kind = output;
     const auto fail = [&]() { error = "no sound output available"; d_->shutdown(); return false; };
     d_->with = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
@@ -211,16 +212,17 @@ namespace {
     };
 }
 
-std::vector<short> muffled(const Variation& s, const Muffle& m) {
+std::vector<float> muffled(const Variation& s, const Muffle& m) {
     std::vector<float> v(s.pcm.begin(), s.pcm.end());
+    // Keep filter overshoot in float through distance attenuation and mixing.
+    // Converting back to int16 here clips even very quiet distant sounds.
+    for (float& x : v) x *= 1.f / 32768;
     const float rate = float(s.rate);
     const size_t channels = size_t(std::max(1, s.channels));
     for (const float hz : {m.dull, m.low})
         if (hz < Muffle::kClear) Filter::lowPass(hz, rate).run(v, channels);
     if (m.high < Muffle::kClear && m.gain < 0) Filter::highShelf(m.high, m.gain, rate).run(v, channels);
-    std::vector<short> r(v.size());
-    std::transform(v.begin(), v.end(), r.begin(), [](float x) { return short(std::clamp(x, -32768.f, 32767.f)); });
-    return r;
+    return v;
 }
 
 static float volumeAt(const std::vector<float>& c, float dist) {
@@ -237,7 +239,9 @@ static void place(IXAudio2SourceVoice* v, IXAudio2Voice* to, int channels, float
 
 void Sound::playFollowed(SoundEvent& e, const std::vector<std::vector<float>>& cs, float dist, float side, float from,
     int which) {
-    const float trim = trimOf(e, AudioBus::Effects, AudioProfile::Standard, false, true, -from);
+    // Seeking into an existing event must not change its mix. Re-basing all
+    // earlier layers at zero would count even the ones that already ended.
+    const float trim = trimOf(e, AudioBus::Effects, AudioProfile::Standard, false, true);
     for (size_t i = 0; i < e.voices.size() && i < cs.size(); i++) {
         // Set the attenuation before Start(), not in the next processing pass.
         if (!voice(e.voices[i], trim, side, &e, -from, e.voices[i].seamlessLoop(), AudioBus::Effects, {}, volumeAt(cs[i], dist))) continue;
@@ -277,34 +281,37 @@ bool Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
     if (v.quieter < v.louder) gain *= std::pow(10.f, std::uniform_real_distribution<float>(v.quieter, v.louder)(d_->rnd) / 20);
     v.last = i;
     const Variation& s = v.variations[size_t(i)];
-    if (s.pcm.empty()) return false;
-    WAVEFORMATEX f{WAVE_FORMAT_PCM, WORD(s.channels), DWORD(s.rate), DWORD(s.rate * s.channels * 2), WORD(s.channels * 2), 16, 0};
-    // what is already gone of it
-    const UINT32 gone = UINT32(std::max(0.f, -(v.lag + lag)) * float(s.rate));
-    if (size_t(gone) * size_t(s.channels) >= s.pcm.size()) return false;
+    const bool around = repeats && v.seamlessLoop();
+    const auto region = playbackRegion(s, v.lag + lag, around);
+    if (!region.length) return false;
+    const bool filtered = !muffle.clear();
+    const UINT32 bytes = filtered ? 4 : 2;
+    const UINT32 block = UINT32(s.channels) * bytes;
+    if (s.pcm.size() > XAUDIO2_MAX_BUFFER_BYTES / bytes) return false;
+    WAVEFORMATEX f{WORD(filtered ? WAVE_FORMAT_IEEE_FLOAT : WAVE_FORMAT_PCM), WORD(s.channels),
+        DWORD(s.rate), DWORD(s.rate) * block, WORD(block), WORD(bytes * 8), 0};
+    std::vector<float> own;
+    if (filtered) own = muffled(s, muffle);
     IXAudio2SourceVoice* o = nullptr;
     if (FAILED(d_->x->CreateSourceVoice(&o, &f, 0, 2, nullptr, &destination))) return false;
     // The game's delay enters as silence before the sound, exact to the sample.
-    static const std::vector<short> silence(48000 * 2, short(0));
-    const UINT32 block = UINT32(s.channels * 2);
+    alignas(16) static constexpr BYTE silence[4096 * 2 * sizeof(float)]{};
     UINT32 lacking = UINT32(std::clamp(v.lag + lag, 0.f, 60.f) * float(s.rate)) * block;
-    const UINT32 fits = UINT32(silence.size() * 2) / block * block;
+    constexpr UINT32 fits = sizeof silence;
     while (lacking) {
-        const UINT32 q = std::min(lacking, fits);
         XAUDIO2_BUFFER z{};
-        z.AudioBytes = q;
-        z.pAudioData = reinterpret_cast<const BYTE*>(silence.data());
-        if (FAILED(o->SubmitSourceBuffer(&z))) break;
-        lacking -= q;
+        z.AudioBytes = std::min(lacking, fits);
+        z.LoopCount = std::min<UINT32>(lacking / z.AudioBytes - 1, XAUDIO2_MAX_LOOP_COUNT);
+        z.pAudioData = silence;
+        if (FAILED(o->SubmitSourceBuffer(&z))) { o->DestroyVoice(); return false; }
+        lacking -= z.AudioBytes * (z.LoopCount + 1);
     }
-    std::unique_ptr<std::vector<short>> own;
-    if (!muffle.clear()) own = std::make_unique<std::vector<short>>(muffled(s, muffle));
     XAUDIO2_BUFFER b{};
     b.Flags = XAUDIO2_END_OF_STREAM;
-    b.AudioBytes = UINT32(s.pcm.size() * 2);
-    b.pAudioData = reinterpret_cast<const BYTE*>((own ? *own : s.pcm).data());
-    b.PlayBegin = gone;
-    const bool around = repeats && v.seamlessLoop();
+    b.AudioBytes = UINT32(s.pcm.size() * bytes);
+    b.pAudioData = filtered ? reinterpret_cast<const BYTE*>(own.data()) : reinterpret_cast<const BYTE*>(s.pcm.data());
+    b.PlayBegin = region.first;
+    b.PlayLength = region.length;
     if (around) b.LoopCount = XAUDIO2_LOOP_INFINITE;
     if (FAILED(o->SubmitSourceBuffer(&b))) { o->DestroyVoice(); return false; }
     o->SetVolume(v.enters > 0 || crossFadeIn ? 0 : v.gain * gain * initialDistance);
@@ -315,13 +322,13 @@ bool Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
             std::max(v.centMin, v.centMax) + 1e-3f)(d_->rnd) / 1200);
         o->SetFrequencyRatio(ratio);
     }
+    if (FAILED(o->Start())) { o->DestroyVoice(); return false; }
     if (d_->voices.size() >= 160) {
         // Evict only after preparing a new source. Return explicit success
         // because the list size stays the same when replacing one.
         d_->voices.front().v->DestroyVoice();
         d_->voices.erase(d_->voices.begin());
     }
-    if (FAILED(o->Start())) { o->DestroyVoice(); return false; }
     Data::Voice fresh{o, owner};
     fresh.ratio = ratio;
     fresh.born = now() + std::max(0.f, v.lag + lag);

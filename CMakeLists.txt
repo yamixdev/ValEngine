@@ -189,6 +189,7 @@ foreach(name abilities chat movement recoil bots crosshair rhythm light attack_d
   target_link_options(${name}_tests PRIVATE /STACK:8388608)  # they keep whole matches in main
 endforeach()
 set_tests_properties(load_ownership PROPERTIES TIMEOUT 30)
+target_link_libraries(audio_mix_tests PRIVATE val_engine)
 # CPU-only glyph baking against real Windows fallback faces; no game data or window.
 add_executable(hud_font_tests tests/hud_font_tests.cpp src/app/hud_style.cpp)
 target_link_libraries(hud_font_tests PRIVATE val_engine imgui)
