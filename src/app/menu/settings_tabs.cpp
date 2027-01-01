@@ -13,7 +13,11 @@ void App::importValorantSettings() {
         settingsNoticeAt = time;
         return;
     }
-    if (!test.on && !settingsFile.empty()) saveSettings(settings, settingsFile);
+    if (!test.on && !settingsFile.empty() && !saveSettings(settings, settingsFile)) {
+        settingsNotice = "Imported settings are active, but could not be saved to disk.";
+        settingsNoticeAt = time;
+        return;
+    }
     char sensBuf[32];
     std::snprintf(sensBuf, sizeof sensBuf, "%.3g", double(settings.sens));
     std::string summary = "Imported from VALORANT: ";

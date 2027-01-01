@@ -284,7 +284,7 @@ namespace {
     unsigned packRgba(const Json* obj) {
         const auto byte = [&](const char* k) -> unsigned {
             const Json* f = obj ? obj->get(k) : nullptr;
-            return unsigned(std::clamp(int(std::lround(f ? f->asNumber(255) : 255)), 0, 255));
+            return unsigned(std::lround(std::clamp(f ? f->asNumber(255) : 255., 0., 255.)));
         };
         return (byte("r") << 24) | (byte("g") << 16) | (byte("b") << 8) | byte("a");
     }
@@ -432,6 +432,12 @@ namespace {
         return false;
     }
 
+    int bindSlot(const Json& entry) {
+        const Json* field = entry.get("bindIndex");
+        const double slot = field ? field->asNumber(-1) : -1;
+        return slot == 0 || slot == 1 ? int(slot) : -1;
+    }
+
     // The file only has what differs from the standard keys of the game, which are the ones here too.
     int importKeybinds(Keys& keys, const std::filesystem::path& file) {
         std::string raw;
@@ -439,29 +445,32 @@ namespace {
         Json root;
         if (!parseJson(raw, root) || root.kind != Json::Object) return 0;
 
+        const Json* actions = root.get("actionMappings");
+        const Json* axes = root.get("axisMappings");
+        if ((actions && actions->kind != Json::Array) || (axes && axes->kind != Json::Array)) return 0;
+
         Keys next;
-        next.standard();
         next.t[ActRestart] = {};
-        if (const Json* actions = root.get("actionMappings"); actions && actions->kind == Json::Array) {
+        if (actions) {
             for (const Json& entry : actions->items) {
                 if (!isForAll(entry) || isCombination(entry)) continue;
                 const int act = actionOf(entry.get("name") ? entry.get("name")->asString() : "");
-                const int slot = entry.get("bindIndex") ? int(entry.get("bindIndex")->asNumber(-1)) : -1;
+                const int slot = bindSlot(entry);
                 const int code = keyCodeOf(entry.get("key") ? entry.get("key")->asString() : "");
-                if (act >= 0 && (slot == 0 || slot == 1) && code >= 0) next.bind(act, slot, code);
+                if (act >= 0 && slot >= 0 && code >= 0) next.bind(act, slot, code);
             }
         }
-        if (const Json* axes = root.get("axisMappings"); axes && axes->kind == Json::Array) {
+        if (axes) {
             for (const Json& entry : axes->items) {
-                if (!isForAll(entry)) continue;
+                if (!isForAll(entry) || isCombination(entry)) continue;
                 const std::string name = entry.get("name") ? entry.get("name")->asString() : "";
-                const int slot = entry.get("bindIndex") ? int(entry.get("bindIndex")->asNumber(-1)) : -1;
+                const int slot = bindSlot(entry);
                 const int code = keyCodeOf(entry.get("key") ? entry.get("key")->asString() : "");
                 const double scale = entry.get("scale") ? entry.get("scale")->asNumber(1) : 1;
                 int act = -1;
                 if (name == "MoveForward") act = scale >= 0 ? ActForward : ActBack;
                 else if (name == "MoveRight") act = scale >= 0 ? ActRight : ActLeft;
-                if (act >= 0 && (slot == 0 || slot == 1) && code >= 0) next.bind(act, slot, code);
+                if (act >= 0 && slot >= 0 && code >= 0) next.bind(act, slot, code);
             }
         }
 
@@ -570,7 +579,7 @@ bool importValorantConfig(Settings& settings, const std::filesystem::path& accou
     if (const auto it = ini.find("ColorBlindMode"); it == ini.end()) next.outlineColor = 0;
     else {
         float cb = 0;
-        if (parseFloat(it->second, cb)) {
+        if (parseFloat(it->second, cb) && cb >= 0 && cb <= 3) {
             const int mode = int(std::lround(cb));
             // VALORANT: 0 Red, 1 Purple (Tritanopia), 2 Yellow (Deuteranopia), 3 Yellow (Protanopia)
             next.outlineColor = mode == 0 ? 0.f : mode == 1 ? 1.f : 2.f;
@@ -588,14 +597,19 @@ bool importValorantConfig(Settings& settings, const std::filesystem::path& accou
         if (ok && parsed.kind == Json::Object) {
             if (const Json* profiles = parsed.get("profiles"); profiles && profiles->kind == Json::Array && !profiles->items.empty()) {
                 std::vector<Crosshair> loaded;
-                const size_t count = std::min(profiles->items.size(), kMaxCrosshairs);
-                loaded.reserve(count);
-                for (size_t i = 0; i < count; i++)
-                    if (profiles->items[i].kind == Json::Object) loaded.push_back(readCrosshairProfile(profiles->items[i], i));
+                loaded.reserve(std::min(profiles->items.size(), kMaxCrosshairs));
+                const Json* current = parsed.get("currentProfile");
+                const double selected = current ? current->asNumber(0) : 0;
+                size_t active = 0;
+                for (size_t i = 0; i < profiles->items.size() && loaded.size() < kMaxCrosshairs; i++) {
+                    if (profiles->items[i].kind != Json::Object) continue;
+                    // The saved index includes invalid entries that we skip.
+                    if (double(i) <= selected) active = loaded.size();
+                    loaded.push_back(readCrosshairProfile(profiles->items[i], i));
+                }
                 if (!loaded.empty()) {
-                    const int cur = parsed.get("currentProfile") ? int(parsed.get("currentProfile")->asNumber(0)) : 0;
                     next.crosshairs = std::move(loaded);
-                    next.currentCrosshair = float(std::clamp(cur, 0, int(next.crosshairs.size()) - 1));
+                    next.currentCrosshair = float(active);
                     result.crosshairs = int(next.crosshairs.size());
                 }
             }

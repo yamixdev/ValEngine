@@ -157,6 +157,11 @@ int main() {
             && s.keys.t[ActScoreboard][0] == VK_CAPITAL && s.keys.t[ActChat][0] == 'U');
         verifies("a key with Shift is left out", s.keys.t[ActWalk][0] == VK_LSHIFT);
         verifies("the key to restart a drill stays", s.keys.t[ActRestart][0] == VK_F6);
+        const auto saved = (tempRoot / "imported.ini").string();
+        Settings restored;
+        verifies("imported bindings and selected crosshair survive restart",
+            saveSettings(s, saved) && loadSettings(restored, saved) && restored.keys.t == s.keys.t
+            && restored.crosshair().name == "Custom ADS");
     }
 
     // What is not in the file is the standard of VALORANT, and no longer what was here.
@@ -196,6 +201,36 @@ int main() {
         const bool ok = importValorantConfig(s, badAcct, res, err);
         verifies("malformed JSON keeps existing crosshairs and still imports sens",
             ok && nearby(s.sens, .25f) && res.crosshairs == 0 && s.crosshairs[0].name == "KeepMe");
+    }
+
+    {
+        const auto account = tempRoot / L"account-partial";
+        const auto ini = account / L"Windows" / L"RiotUserSettings.ini";
+        const auto keys = account / L"WindowsClient" / L"BackupKeybinds.json";
+        writeFile(ini, R"(EAresStringSettingName::SavedCrosshairProfileData={"currentProfile":1,"profiles":[null,{"profileName":"Active"},{"profileName":"Other"}]})");
+        writeFile(keys, R"({
+            "actionMappings":[{"name":"Reload","bindIndex":0.5,"key":"P"},{"name":"Jump","bindIndex":1e80,"key":"J"}],
+            "axisMappings":[{"name":"MoveForward","bindIndex":0,"key":"Z","ctrl":true},
+                            {"name":"MoveRight","bindIndex":-0.5,"key":"K"}]
+        })");
+        Settings s;
+        s.vsync = 1;
+        s.menuFps = 47;
+        s.gameFps = 153;
+        ValorantImport res;
+        std::string err;
+        verifies("skipping a broken profile keeps the selected profile",
+            importValorantConfig(s, account, res, err) && res.crosshairs == 2 && s.currentCrosshair == 0 && s.crosshair().name == "Active");
+        verifies("invalid slots and modified axes do not replace plain keys",
+            res.keys == 0 && s.keys.t[ActReload][0] == 'R' && s.keys.t[ActJump][0] == VK_SPACE
+            && s.keys.t[ActForward][0] == 'W' && s.keys.t[ActRight][0] == 'D');
+        verifies("import preserves VSync and frame caps", s.vsync == 1 && s.menuFps == 47 && s.gameFps == 153);
+
+        s.keys.bind(ActLastWeapon, 0, 'V');
+        writeFile(keys, R"({"actionMappings":{}})");
+        writeFile(ini, R"(EAresStringSettingName::SavedCrosshairProfileData={"currentProfile":1e80,"profiles":[{},{}]})");
+        verifies("invalid mappings preserve custom keys and a large profile index clamps safely",
+            importValorantConfig(s, account, res, err) && s.keys.t[ActLastWeapon][0] == 'V' && s.currentCrosshair == 1);
     }
 
     std::filesystem::remove_all(tempRoot, ec);
