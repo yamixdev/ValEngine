@@ -12,6 +12,11 @@ namespace {
     float yawTo(const Vec3& from, const Vec3& to) { return std::atan2(to.y - from.y, to.x - from.x); }
 }
 
+std::span<const int> DrillEditor::shortcuts() {
+    static constexpr int keys[] = {VK_F6, VK_LBUTTON, VK_RBUTTON, kWheelUp, kWheelDown, 'C', 'E', 'Q', 'X', 'Z', 'P', 'F', 'G', VK_DELETE};
+    return keys;
+}
+
 // The floor under what is pointed at. Against a wall, the floor next to it.
 DrillEditor::Aim DrillEditor::look(const Vec3& dir, const World& world) const {
     Aim a;
@@ -101,7 +106,7 @@ void DrillEditor::update(const Input& in, const World& world) {
     eye = eye + speed_ * in.dt;
 
     std::array<bool, 260> down{};
-    for (int k : {VK_LBUTTON, VK_RBUTTON, kWheelUp, kWheelDown, int('C'), int('E'), int('Q'), int('X'), int('Z'), int('P'), int('F'), int('G'), VK_DELETE})
+    for (int k : shortcuts())
         down[size_t(k)] = in.isDown(k);
     const auto pressed = [&](int k) { return down[size_t(k)] && !wasDown_[size_t(k)]; };
     aim_ = look(dir, world);

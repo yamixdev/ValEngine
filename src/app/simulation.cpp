@@ -1,5 +1,6 @@
 // Keys, player movement and weapon, once per frame.
 #include "app/app.h"
+#include "app/key_poll.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -30,8 +31,9 @@ void App::readKeys() {
         ImGui::GetIO().ClearInputMouse();
     }
     windowWasOpen = isOpen;
-    for (int q = 1; q < 255; q++)
-        pressed[size_t(q)] = !test.on && ui.focused && (GetAsyncKeyState(q) & 0x8000) != 0;
+    // Menus and rebinding can read arbitrary keys. In a game only bindings and fixed drill shortcuts consume them.
+    pollPhysicalKeys(pressed, settings.keys.t, DrillEditor::shortcuts(), !test.on && ui.focused, isOpen || ui.captureAction >= 0,
+        [](int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; });
     for (int q = 0; q < 2; q++) {
         const long turns = std::exchange(ui.wheel[q], 0);
         // with the chat open the wheel is only its own

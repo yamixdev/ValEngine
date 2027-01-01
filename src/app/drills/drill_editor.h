@@ -7,6 +7,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <span>
 #include <vector>
 
 class DrillEditor {
@@ -28,6 +29,7 @@ public:
         bool fast = false;
         std::function<bool(int)> isDown;  // by the code of the key, as in keys.h
     };
+    static std::span<const int> shortcuts();  // includes the F6 editor toggle, even before an editor is open
     void update(const Input& input, const World& world);
     void release() { wasDown_.fill(true), drag_ = Drag::None; }  // coming back from a menu: what is held does not count
     void save() { failed = !savePlan(plan, file); }
