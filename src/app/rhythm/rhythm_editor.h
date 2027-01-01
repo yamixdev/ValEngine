@@ -62,7 +62,8 @@ private:
     std::future<std::vector<float>> reading_;
     std::vector<float> peaks_;  // loudness of the song, for the timeline
     std::future<AutoMap> listening_;  // only in a new beatmap
-    std::string placed_;  // what came out of it
+    int placedCount_ = -1;  // what came out of it; format on draw
+    float placedBpm_ = 0;
     size_t placedAt_ = 0;  // changes until then: the text goes away with the next one
     std::future<std::filesystem::path> copying_;  // the video going to the folder of the beatmap
     bool copyFailed_ = false;

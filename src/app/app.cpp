@@ -1,5 +1,7 @@
 #include "app/app.h"
 #include "app/hud_style.h"
+#include "app/locale.h"
+#include "app/locale_diagnostic.h"
 #include "engine/render/shader.h"
 #include <algorithm>
 #include <random>
@@ -33,7 +35,7 @@ App::App(Options o, Program& p)
       agentsReader(dataFolder, L"agents.log") {}
 
 void App::message(const std::string& text, const char* title, UINT icon) const {
-    if (!test.on) MessageBoxA(window, text.c_str(), title, icon);
+    if (!test.on) MessageBoxW(window, loc::wide(loc::diagnostic(text)).c_str(), loc::wide(loc::tr(title)).c_str(), icon);
 }
 
 int App::run(HINSTANCE instance) {
@@ -45,7 +47,7 @@ int App::run(HINSTANCE instance) {
         _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
         SetPriorityClass(GetCurrentProcess(), BELOW_NORMAL_PRIORITY_CLASS);
     }
-    settingsFile = (options.exe.parent_path() / "settings.ini").string();
+    settingsFile = options.exe.parent_path() / L"settings.ini";
     if (!test.on) loadSettings(settings, settingsFile);
     else {
         settings.gameFps = settings.menuFps = test.fps;
@@ -54,6 +56,7 @@ int App::run(HINSTANCE instance) {
         settings.renderScale = test.renderScale;
         settings.trueStretch = test.trueStretch;
     }
+    loc::apply(settings.language);
     keepShaders(dataFolder / L"shaders");
     if (!openWindow(instance)) return 1;
     showScreen();
@@ -448,7 +451,7 @@ void App::close() {
     sound.muteAll();
     if (!ui.unattended) ClipCursor(nullptr);
     const bool saved = test.on || saveSettings(settings, settingsFile);
-    if (!saved) MessageBoxW(window, L"Could not save the settings.", L"ValEngine", MB_ICONWARNING);
+    if (!saved) message("Could not save the settings.", "ValEngine", MB_ICONWARNING);
     ui.ready = false;
     rhythm.reset();  // its canvas uses the interface
     ImGui_ImplDX11_Shutdown();

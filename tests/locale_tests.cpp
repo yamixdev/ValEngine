@@ -1,0 +1,62 @@
+#include "app/locale.h"
+#include "app/locale_diagnostic.h"
+#include "game/drills/drill_code.h"
+#include "game/settings/settings.h"
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+
+#define CHECK(x) do { if (!(x)) { std::cerr << "line " << __LINE__ << ": " << #x << '\n'; return 1; } } while (false)
+
+int main() {
+    using namespace std::string_view_literals;
+    using P = loc::Preference;
+    for (bool systemRussian : {false, true}) {
+        loc::apply(P::System, systemRussian);
+        CHECK(loc::russian() == systemRussian);
+        loc::apply(P::English, systemRussian);
+        CHECK(!loc::russian() && loc::tr("Language") == "Language"sv);
+        loc::apply(P::Russian, systemRussian);
+        CHECK(loc::russian() && loc::tr("Language") == "Язык"sv);
+    }
+    CHECK(loc::tr(nullptr) == nullptr);
+    CHECK(loc::diagnostic("missing animation Проверь меня").ends_with("Проверь меня"));
+    CHECK(loc::diagnostic("bad file Ёж.txt").ends_with("Ёж.txt"));
+    CHECK(loc::diagnostic("Unknown platform error 0xdeaf") == "Unknown platform error 0xdeaf");
+    CHECK(loc::tr("Моя тренировка") == "Моя тренировка"sv);
+    CHECK(loc::tr(std::string_view("not in dictionary")) == "not in dictionary");
+    CHECK(loc::wide("Ёж 🦔") == L"Ёж 🦔");
+    auto positions = [](int n) { return loc::count(n, "position", "positions", "позиция", "позиции", "позиций"); };
+    CHECK(positions(1) == "1 позиция" && positions(2) == "2 позиции" && positions(0) == "0 позиций");
+    CHECK(positions(11) == "11 позиций" && positions(14) == "14 позиций" && positions(21) == "21 позиция");
+    loc::apply(P::English, true);
+    CHECK(positions(1) == "1 position" && positions(23) == "23 positions");
+
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / (L"ValEngine_Язык_" + std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if (!fs::create_directory(root)) return 1;
+    struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{root};
+    const auto file = root / L"Настройки.ini";
+    Settings settings;
+    CHECK(!loadSettings(settings, file) && settings.language == P::System);
+    CHECK(loc::readPreference(file) == P::System);
+    { std::ofstream out(file); out << "sens=0.25\nlanguage=xx\n"; }
+    CHECK(loadSettings(settings, file) && settings.sens == .25f && settings.language == P::System);
+    for (P selected : {P::Russian, P::English, P::System}) {
+        settings.language = selected;
+        settings.crosshairs[0].name = "Ёжик";
+        CHECK(saveSettings(settings, file));
+        CHECK(loc::readPreference(file) == selected);
+        Settings reopened;
+        CHECK(loadSettings(reopened, file) && reopened.language == selected && reopened.crosshairs[0].name == "Ёжик");
+    }
+    DrillPlan p, q;
+    p.map = "Ascent"; p.title = "Ёжик у выхода"; p.spots.emplace_back();
+    const auto drill = root / L"Проверка.drill";
+    CHECK(savePlan(p, drill) && loadPlan(q, drill) && q.title == p.title);
+    const auto list = savedDrills(root, p.map);
+    CHECK(list.size() == 1 && list[0].name == p.title);
+    std::string why;
+    CHECK(readDrillCode(writeDrillCode(p), q, why) && q.title == p.title);
+}

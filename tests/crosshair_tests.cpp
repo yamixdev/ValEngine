@@ -1,5 +1,6 @@
 // Crosshair import code, stroke geometry, sensitivity, keys and the settings file.
 #include "game/settings/settings.h"
+#include "app/menu/profile_name_edit.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -90,6 +91,14 @@ int main() {
         && y.vsync == 1 && y.gameFps == 120 && y.menuFps == 30
         && nearby(y.adsSens, 1.2f) && y.toggleCrouch == 1 && y.keys.t == q.t && y.crosshairs.size() == 2
         && y.crosshair().name == "Pro 1" && writeCode(y.crosshair()) == before);
+    ProfileNameEdit shortName("Pro 1");
+    verifies("short profile name has the ordinary input capacity", shortName.size() == 48 && std::string(shortName.data()) == "Pro 1");
+    const std::string russianName = "Длинное русское название прицела из импортированных настроек";
+    ProfileNameEdit longName(russianName);
+    verifies("long UTF-8 profile names are not truncated in the editor",
+        longName.size() == russianName.size() + 1 && std::string(longName.data()) == russianName);
+    x.crosshairs[1].name = longName.data();
+    verifies("long UTF-8 profile names survive settings save/load", saveSettings(x, file) && loadSettings(y, file) && y.crosshair().name == russianName);
     { std::ofstream legacy(file); legacy << "menu_fps=45\n"; }
     Settings oldSettings;
     verifies("old settings keep VSync off", loadSettings(oldSettings, file) && oldSettings.vsync == 0 && oldSettings.menuFps == 45);

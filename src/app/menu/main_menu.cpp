@@ -1,7 +1,9 @@
-// The first page of the main menu: a map and what is trained in it, side by side, and the modes that have a place of their own.
+// Play: pick a map, explore it freely, or choose and start a specific drill.
 #include "app/app.h"
+#include "app/locale.h"
+#include "app/menu/play_layout.h"
 #include <algorithm>
-#include <cctype>
+#include <string_view>
 
 namespace {
     struct Place {
@@ -9,58 +11,59 @@ namespace {
         std::string title, about;
     };
 
-    std::string upper(std::string s) {
-        for (char& c : s) c = char(std::toupper(static_cast<unsigned char>(c)));
-        return s;
-    }
-
-    // One card for each. A new mode is a line here and its image in Hud.cs ("mode:" and the name of its map).
     const std::vector<Place>& modes() {
-        static const std::vector<Place> all = [] {
-            std::vector<Place> r{{L"Skins", "SKINS RANGE", "Five still targets, to try weapons and skins."},
-                {L"Rhythm", "RHYTHM", "Shoot the orbs of a song."}};
-            return r;
-        }();
+        static const std::vector<Place> all{{L"Skins", "Skins range", "Five still targets, to try weapons and skins."},
+            {L"Rhythm", "Rhythm", "Shoot the orbs of a song."}};
         return all;
     }
 
-    // Every map in the data folder shows up by itself.
     std::vector<Place> mapsIn(const std::filesystem::path& data) {
         std::vector<Place> r;
         std::error_code e;
         for (const auto& f : std::filesystem::directory_iterator(data, e)) {
             const std::wstring name = f.path().stem().wstring();
-            if (f.path().extension() != L".map" || name == L"Sky") continue;  // the sky is only a backdrop
+            if (f.path().extension() != L".map" || name == L"Sky" || name == L"Menu" || name == L"Skins" || name == L"Rhythm") continue;
             r.push_back({name, mapTitle(name), ""});
         }
         std::sort(r.begin(), r.end(), [](const Place& a, const Place& b) { return a.title < b.title; });
         return r;
     }
+
+    std::string drillCount(const SavedDrill& d) {
+        return d.defense ? loc::count(int(d.spots), "path", "paths", "маршрут", "маршрута", "маршрутов")
+                         : loc::count(int(d.spots), "position", "positions", "позиция", "позиции", "позиций");
+    }
+
+    std::string siteLabel(const std::string& site) {
+        return loc::tr(std::string_view(siteTitle(site)));
+    }
 }
 
 // The files of the game call most of the maps by another name.
 std::string mapTitle(const std::wstring& map) {
-    static constexpr std::pair<const wchar_t*, const char*> kNames[]{{L"Ascent", "ASCENT"}, {L"Bonsai", "SPLIT"}, {L"Triad", "HAVEN"}, {L"Duality", "BIND"},
-        {L"Port", "ICEBOX"}, {L"Foxtrot", "BREEZE"}, {L"Canyon", "FRACTURE"}, {L"Pitt", "PEARL"}, {L"Jam", "LOTUS"}, {L"Juliett", "SUNSET"},
-        {L"Infinity", "ABYSS"}, {L"Rook", "CORRODE"}, {L"Plummet", "SUMMIT"}};
+    static constexpr std::pair<const wchar_t*, const char*> kNames[]{{L"Ascent", "Ascent"}, {L"Bonsai", "Split"}, {L"Triad", "Haven"}, {L"Duality", "Bind"},
+        {L"Port", "Icebox"}, {L"Foxtrot", "Breeze"}, {L"Canyon", "Fracture"}, {L"Pitt", "Pearl"}, {L"Jam", "Lotus"}, {L"Juliett", "Sunset"},
+        {L"Infinity", "Abyss"}, {L"Rook", "Corrode"}, {L"Plummet", "Summit"}};
     for (const auto& [file, title] : kNames)
         if (map == file) return title;
-    return upper(textOf(map));
+    return textOf(map);
 }
 
-// The card of a place, with its picture. True when it was chosen.
 bool App::placeCard(const std::wstring& map, ImVec2 at, ImVec2 size, const std::string& title, const std::string& about, bool isChosen) {
     HudArt& art = kit.art;
-    ImGui::PushID(title.c_str());
+    ImGui::PushID(textOf(map).c_str());
     const bool chosen = kit.zone("place", at, size, nullptr, HudArt::MenuHover, HudArt::MenuClick);
     ImGui::PopID();
-    const float w = kit.warm(), light = isChosen ? 1.f : .5f + .4f * w, up = 6 * w, points = about.empty() ? 25.f : 30.f;
+    const float w = kit.warm(), light = isChosen ? 1.f : .5f + .4f * w, up = 6 * w, points = about.empty() ? 20.f : 30.f;
     art.rect(at, size, MenuKit::dark());
     art.cover(art.find("mode:" + textOf(map)), at, size, {light, light, light}, 1 + .06f * w - .03f * kit.held());
     const HudColor none = MenuKit::dark(0), full = MenuKit::dark(.95f);
     kit.skewed(at.x, at.x + size.x, at.y + size.y - std::min(size.y, 150.f), at.y + size.y, 0, {none, none, full, full});
-    art.text(HudArt::Title, points, {at.x + 18, at.y + size.y - (about.empty() ? 48 : 84) - up}, title, MenuKit::cream());
-    if (!about.empty()) art.text(HudArt::Regular, 11, {at.x + 19, at.y + size.y - 38 - up}, kit.shortened(HudArt::Regular, 11, about, size.x - 36), MenuKit::cream(.6f + .3f * w));
+    const std::string shown = kit.shortened(HudArt::Title, points, title, size.x - 26);
+    art.text(HudArt::Title, points, {at.x + 12, at.y + size.y - (about.empty() ? 42 : 84) - up}, shown, MenuKit::cream());
+    if (shown != title && w > .3f) kit.bubble(title);
+    if (!about.empty()) art.text(HudArt::Regular, 11, {at.x + 12, at.y + size.y - 38 - up},
+        kit.shortened(HudArt::Regular, 11, about, size.x - 24), MenuKit::cream(.6f + .3f * w));
     if (w > .01f) art.rect(at, size, MenuKit::green(.05f * w + .1f * kit.held()));
     kit.cardEdge(at, size);
     if (isChosen) {
@@ -70,171 +73,211 @@ bool App::placeCard(const std::wstring& map, ImVec2 at, ImVec2 size, const std::
     return chosen;
 }
 
-// One drill, in a line. Its right end, which says how big it is, copies its code: that shows when the mouse comes.
+// Select a training without launching it. Its metadata and share action remain visible.
 App::CardPress App::drillCard(ImVec2 at, ImVec2 size, const SavedDrill& d) {
     HudArt& art = kit.art;
     const bool on = d.spots > 0, copied = d.file == drillShared && time - drillSharedAt < 2;
-    const std::string about = std::to_string(d.spots) + (d.defense ? " path" : " place") + (d.spots == 1 ? "" : "s");
-    const ImVec2 a = art.measure(HudArt::Regular, 10, about);
-    const float end = std::max({a.x, art.measure(HudArt::Medium, 10, "SHARE").x, art.measure(HudArt::Medium, 10, "COPIED").x}) + 28;
+    const bool selected = on && d.file == menuDrill;
+    const std::string about = drillCount(d);
+    const char* share = loc::tr("SHARE"), *copiedText = loc::tr("COPIED");
+    const float end = std::max({art.measure(HudArt::Medium, 10, share).x, art.measure(HudArt::Medium, 10, copiedText).x, 84.f}) + 24;
     const float left = size.x - end, middle = at.y + size.y / 2, alpha = on ? 1.f : .4f;
     CardPress press = CardPress::None;
     ImGui::BeginDisabled(!on);
-    if (kit.zone("drill", at, {left, size.y}, nullptr, HudArt::MenuHover, HudArt::MenuClick)) press = CardPress::Play;
+    if (kit.zone("drill", at, {left, size.y}, nullptr, HudArt::MenuHover, HudArt::MenuClick)) press = CardPress::Select;
     const float w = kit.warm(), held = kit.held();
     if (kit.zone("share", {at.x + left, at.y}, {end, size.y}, nullptr, HudArt::MenuHover, HudArt::MenuClick)) press = CardPress::Share;
     const float s = kit.warm(), sHeld = kit.held();
     ImGui::EndDisabled();
-    const bool open = on && (std::max(w, s) > .3f || copied);
     art.rect(at, size, MenuKit::cream(.08f + .05f * std::max(w, s)));
-    if (w > .01f) art.rect(at, {left, size.y}, MenuKit::green(.16f * w + .16f * held));
+    if (selected || w > .01f) art.rect(at, {left, size.y}, MenuKit::green((selected ? .12f : 0.f) + .16f * w + .16f * held));
     if (s > .01f) art.rect({at.x + left, at.y}, {end, size.y}, MenuKit::green(.16f * s + .16f * sHeld));
-    art.rect(at, {3, size.y}, w > .01f ? MenuKit::green(std::max(w, .25f)) : MenuKit::cream(.25f));
-    // on a narrow screen the name takes the place of the number
-    const bool tight = kit.width() < 1700 && art.measure(HudArt::Medium, 12, d.name).x > size.x - a.x - 46;
-    if (open) {
-        art.rect({at.x + left, at.y + 10}, {1, size.y - 20}, MenuKit::cream(.25f));
-        kit.middle(HudArt::Medium, 10, {at.x + left + end / 2, middle}, copied ? "COPIED" : "SHARE", copied ? MenuKit::green() : MenuKit::cream(.55f + .45f * s));
-    } else if (!tight) art.text(HudArt::Regular, 10, {at.x + size.x - 14 - a.x, middle - a.y / 2}, about, MenuKit::cream(.5f * alpha));
-    const float points = tight ? 10.f : 12.f;
-    const std::string name = kit.shortened(HudArt::Medium, points, d.name, open ? left - 28 : tight ? size.x - 26 : size.x - a.x - 46);
+    art.rect(at, {3, size.y}, selected || w > .01f ? MenuKit::green() : MenuKit::cream(.25f));
+    if (selected) kit.border(at, {left, size.y}, MenuKit::green(.7f));
+    art.rect({at.x + left, at.y + 10}, {1, size.y - 20}, MenuKit::cream(.25f));
+    kit.middle(HudArt::Medium, 10, {at.x + left + end / 2, middle}, copied ? copiedText : share, copied ? MenuKit::green() : MenuKit::cream(alpha * (.55f + .45f * s)));
+
+    const std::string name = kit.shortened(HudArt::Medium, 13, d.name, left - 36);
+    art.text(HudArt::Medium, 13, {at.x + 18, at.y + 8}, name, MenuKit::cream(alpha));
+    art.text(HudArt::Regular, 10, {at.x + 18, at.y + 34}, about, MenuKit::cream(.72f * alpha));
     if (name != d.name && w > .3f) kit.bubble(d.name);
-    art.text(HudArt::Medium, points, {at.x + 18, middle - art.measure(HudArt::Medium, points, name).y / 2}, name, MenuKit::cream((.85f + .15f * w) * alpha));
     return press;
 }
 
-namespace {
-    constexpr float kSide = 76, kGap = 20, kTopY = 172, kBottom = 952;
-    constexpr float kListX = kSide, kListWide = 372, kStageX = 476;
-}
-
 void App::mapsPage() {
+    using namespace play_menu;
+    const Layout l = layout(kit.width());
+    HudArt& art = kit.art;
     if (time - mapsRead > 2 || mapsRead == 0) {
         mapsRead = time;
         mapNames.clear();
         for (const Place& p : mapsIn(dataFolder)) mapNames.emplace_back(p.map, p.title);
     }
-    if (mapNames.empty()) return;
-    std::wstring& chosen = program.map;
-    if (std::none_of(mapNames.begin(), mapNames.end(), [&](const auto& m) { return m.first == chosen; })) chosen = mapNames[0].first;
-    // all of them at once, with no scrolling
-    const int n = int(mapNames.size()), columns = n > 6 ? 2 : 1, rows = (n + columns - 1) / columns;
-    constexpr float kApart = 10;
-    const float wide = (kListWide - kApart * float(columns - 1)) / float(columns), tall = std::min(120.f, (kBottom - kTopY - kApart * float(rows - 1)) / float(rows));
-    for (int k = 0; k < n; k++) {
-        const auto& [map, title] = mapNames[size_t(k)];
-        if (placeCard(map, {kListX + (wide + kApart) * float(k % columns), kTopY + (tall + kApart) * float(k / columns)}, {wide, tall}, title, "", map == chosen)) chosen = map;
+    art.text(HudArt::Title, 20, {l.side, kTop}, loc::tr("SELECT MAP"), MenuKit::cream());
+    if (mapNames.empty()) {
+        program.map.clear();
+        menuDrill.clear();
+        kit.paragraph(HudArt::Regular, 11, {l.side, kMapTop}, l.maps, loc::tr("No maps available."), MenuKit::cream(.65f));
+        if (kit.button(loc::tr("IMPORT DRILL CODE"), {l.stageX, kTop}, {l.launchWidth, 46})) importDrill();
+        if (drillNoticeShows()) kit.paragraph(HudArt::Regular, 11, {l.stageX, kTop + 60}, l.stageWidth, drillNotice, MenuKit::cream(.75f));
+        return;
     }
+    std::wstring& chosen = program.map;
+    if (std::none_of(mapNames.begin(), mapNames.end(), [&](const auto& m) { return m.first == chosen; })) {
+        chosen = mapNames.front().first;
+        menuDrill.clear();
+    }
+    constexpr float tall = 90, pitch = tall + 10;
+    kit.beginArea("map choices", {l.side, kMapTop}, {l.maps, kBottom - kMapTop});
+    for (int k = 0; k < int(mapNames.size()); k++) {
+        const auto& [map, title] = mapNames[size_t(k)];
+        const float y = kit.areaTop() + pitch * float(k / l.mapColumns);
+        if (!kit.shows(y, tall)) continue;
+        if (placeCard(map, {l.side + (l.mapCardWidth + 10) * float(k % l.mapColumns), y}, {l.mapCardWidth, tall}, title, "", map == chosen)
+            && chosen != map) {
+            chosen = map;
+            menuDrill.clear();
+        }
+    }
+    const int rows = (int(mapNames.size()) + l.mapColumns - 1) / l.mapColumns;
+    kit.endArea(pitch * float(rows) - 10);
     for (const auto& [map, title] : mapNames)
-        if (map == chosen) mapDrills(map, title);
+        if (map == chosen) {
+            mapDrills(map, title);
+            break;
+        }
 }
 
-// The map chosen: its picture and, under it, its drills: a side at a time, with a column for each site.
 void App::mapDrills(const std::wstring& map, const std::string& title) {
+    using namespace play_menu;
+    const Layout l = layout(kit.width());
     HudArt& art = kit.art;
-    const float wide = kit.width() - kSide - kStageX;
-    constexpr float kTall = 176;
-    const ImVec2 at{kStageX, kTopY}, size{wide, kTall};
+    const float wide = l.stageWidth, x = l.stageX;
+    constexpr float hero = 164;
+    const ImVec2 at{x, kTop}, size{wide, hero};
     art.cover(art.find("mode:" + textOf(map)), at, size);
     const HudColor none = MenuKit::dark(0), full = MenuKit::dark(.9f);
     kit.skewed(at.x, at.x + size.x, at.y + 20, at.y + size.y, 0, {none, none, full, full});
     kit.border(at, size, MenuKit::cream(.3f));
-    art.text(HudArt::Title, 46, {at.x + 26, at.y + size.y - 86}, title, MenuKit::cream());
-    constexpr float kButton = 240;
-    const ImVec2 button{at.x + size.x - kButton - 20, at.y + size.y - 64};
-    if (kit.button("WALK THE MAP", button, {kButton, 46})) go(map);
-    const std::string why = "Alone, to explore it or to make a drill";
-    art.text(HudArt::Regular, 11, {button.x - 20 - art.measure(HudArt::Regular, 11, why).x, button.y + 14}, why, MenuKit::cream(.75f));
+    art.text(HudArt::Title, 38, {x + 22, kTop + 26}, kit.shortened(HudArt::Title, 38, title, wide - 44), MenuKit::cream());
+    art.text(HudArt::Medium, 13, {x + 22, kTop + 94}, loc::tr("Free exploration"), MenuKit::cream());
+    const std::string description = loc::tr("Explore the map alone or create a drill.");
+    const float openX = x + wide - l.launchWidth - 16;
+    art.text(HudArt::Regular, 10, {x + 22, kTop + 123},
+        kit.shortened(HudArt::Regular, 10, description, openX - x - 40), MenuKit::cream(.75f));
+    if (kit.button(loc::tr("EXPLORE MAP"), {openX, kTop + 100}, {l.launchWidth, 46}, MenuKit::Look::Main)) go(map);
 
     std::array<std::vector<const SavedDrill*>, 2> sides;
     for (const SavedDrill& d : drillsOf(textOf(map))) sides[d.defense].push_back(&d);
 
-    ImGui::PushID(title.c_str());
-    float y = kTopY + kTall + 18, x = kStageX;
-    constexpr float kTab = 220, kTabTall = 52;
+    ImGui::PushID(textOf(map).c_str());
+    float y = kTop + hero + 14;
+    art.text(HudArt::Title, 23, {x, y + 6}, loc::tr("TRAINING DRILLS"), MenuKit::cream());
+    const bool imports = kit.button(loc::tr("IMPORT DRILL CODE"), {x + wide - l.launchWidth, y}, {l.launchWidth, 42});
+    y += 52;
+    constexpr float tabTall = 52;
+    const float tab = (wide - 6) / 2;
     for (const bool defense : {false, true}) {
-        const ImVec2 p{x, y}, s{kTab, kTabTall};
+        const ImVec2 p{x + (tab + 6) * int(defense), y}, s{tab, tabTall};
+        if (kit.zone(defense ? "defense" : "attack", p, s, nullptr, HudArt::SubtabHover, HudArt::MenuClick) && program.defense != defense) {
+            program.defense = defense;
+            menuDrill.clear();
+        }
         const bool open = program.defense == defense;
-        if (kit.zone(defense ? "defense" : "attack", p, s, nullptr, HudArt::SubtabHover, HudArt::MenuClick)) program.defense = defense;
         const float lit = open ? 1.f : .5f + .3f * kit.warm();
         art.rect(p, s, MenuKit::cream(open ? .16f : .05f + .05f * kit.warm()));
         art.rect({p.x, p.y + s.y - 3}, {s.x, 3}, open ? MenuKit::green() : MenuKit::cream(.2f));
-        art.image(defense ? "defenders" : "attackers", {p.x + 14, p.y + 11}, {28, 28}, MenuKit::cream(lit));
-        art.text(HudArt::Title, 22, {p.x + 54, p.y + 6}, defense ? "DEFENSE" : "ATTACK", MenuKit::cream(lit));
+        art.image(defense ? "defenders" : "attackers", {p.x + 12, p.y + 12}, {26, 26}, MenuKit::cream(lit));
         const std::string many = std::to_string(sides[defense].size());
-        art.text(HudArt::Medium, 12, {p.x + s.x - 14 - art.measure(HudArt::Medium, 12, many).x, p.y + 14}, many, MenuKit::cream(.7f * lit));
-        x += kTab + 6;
+        const float countWidth = art.measure(HudArt::Medium, 11, many).x;
+        art.text(HudArt::Title, 18, {p.x + 46, p.y + 9},
+            kit.shortened(HudArt::Title, 18, loc::tr(defense ? "DEFENSE" : "ATTACK"), tab - 68 - countWidth), MenuKit::cream(lit));
+        art.text(HudArt::Medium, 11, {p.x + s.x - 12 - countWidth, p.y + 17}, many, MenuKit::cream(.7f * lit));
     }
-    constexpr float kImport = 240;
-    const float importX = kStageX + wide - kImport;
-    const bool imports = kit.button("IMPORT DRILL CODE", {importX, y + 3}, {kImport, 46});
-    if (drillNoticeShows()) {
-        // next to the button, or under the list on a narrow screen
-        const bool fits = importX - x > 450;
-        kit.paragraph(HudArt::Regular, 11, fits ? ImVec2{x + 14, y + 7} : ImVec2{kStageX, kBottom + 8}, fits ? importX - x - 34 : wide, drillNotice, MenuKit::cream(.75f));
-    }
-    y += kTabTall + 20;
+    y += tabTall + 12;
+    if (drillNoticeShows())
+        y += kit.paragraph(HudArt::Regular, 11, {x, y}, wide, drillNotice, MenuKit::cream(.75f)) + 8;
 
-    std::vector<const SavedDrill*>& lines = sides[program.defense];
+    auto& lines = sides[program.defense];
     std::stable_sort(lines.begin(), lines.end(), [](const SavedDrill* a, const SavedDrill* b) { return comesBefore(a->site, b->site); });
-    std::vector<std::string> sites;
-    for (const SavedDrill* d : lines)
-        if (sites.empty() || siteTitle(d->site) != sites.back()) sites.push_back(siteTitle(d->site));
-    constexpr float kRow = 46, kApart = 6, kHead = 40;
-    const int columns = std::max(int(sites.size()), 3);
-    const float across = (wide - kGap * float(columns - 1)) / float(columns);
-    kit.beginArea(program.defense ? "defense drills" : "attack drills", {kStageX, y}, {wide, kBottom - y});
-    float tallest = 0;
-    for (size_t c = 0; c < sites.size(); c++) {
-        const float left = kStageX + (across + kGap) * float(c);
-        art.text(HudArt::Title, 19, {left, kit.areaTop()}, sites[c], MenuKit::cream(.8f));
-        float down = kHead;
-        for (size_t k = 0; k < lines.size(); k++) {
-            const SavedDrill& d = *lines[k];
-            if (siteTitle(d.site) != sites[c]) continue;
+    const SavedDrill* selected = play_menu::selected(lines, menuDrill);
+    if (!selected) menuDrill.clear();
+    // Always a usable full-width list, not three tiny, mostly empty columns.
+    // The footer is outside the scroll area so the Start button never scrolls away.
+    constexpr float row = 64, apart = 6, head = 36;
+    y = std::min(y, kLaunchY - 112.f);
+    kit.beginArea(program.defense ? "defense drills" : "attack drills", {x, y}, {wide, kLaunchY - y - 14});
+    float down = 0;
+    std::string site;
+    bool first = true;
+    for (const SavedDrill* d : lines) {
+        const std::string now = siteLabel(d->site);
+        if (first || site != now) {
+            if (!first) down += 8;
+            first = false;
+            site = now;
             const float top = kit.areaTop() + down;
-            down += kRow + kApart;
-            if (!kit.shows(top, kRow)) continue;
-            ImGui::PushID(int(k));
-            const CardPress press = drillCard({left, top}, {across, kRow}, d);
-            if (press == CardPress::Play) go(map, d.file);
-            else if (press == CardPress::Share) shareDrill(d.file);
-            ImGui::PopID();
+            if (kit.shows(top, head)) art.text(HudArt::Title, 19, {x, top}, site, MenuKit::cream(.8f));
+            down += head;
         }
-        tallest = std::max(tallest, down);
+        const float top = kit.areaTop() + down;
+        down += row + apart;
+        if (!kit.shows(top, row)) continue;
+        ImGui::PushID(textOf(d->file).c_str());
+        const CardPress press = drillCard({x, top}, {wide, row}, *d);
+        if (press == CardPress::Select) {
+            menuDrill = d->file;
+            selected = d;
+        } else if (press == CardPress::Share) shareDrill(d->file);
+        ImGui::PopID();
     }
-    if (lines.empty()) kit.paragraph(HudArt::Regular, 11.5f, {kStageX, kit.areaTop() + 4}, wide, "No drills here yet. Walk the map to make the first one.", MenuKit::cream(.65f));
-    kit.endArea(tallest);
+    if (lines.empty())
+        down = kit.paragraph(HudArt::Regular, 11.5f, {x, kit.areaTop() + 4}, wide,
+            loc::tr("No drills here yet. Explore the map to make the first one."), MenuKit::cream(.65f)) + 4;
+    kit.endArea(down);
+
+    art.rect({x, kLaunchY}, {wide, kBottom - kLaunchY}, MenuKit::cream(.08f));
+    const float footerWide = wide - l.launchWidth - 40;
+    art.text(HudArt::Medium, 12, {x + 16, kLaunchY + 10}, loc::tr("SELECTED DRILL"), MenuKit::cream(.65f));
+    const std::string selectedName = selected ? selected->name : loc::tr("Select a drill above.");
+    art.text(HudArt::Medium, 15, {x + 16, kLaunchY + 36}, kit.shortened(HudArt::Medium, 15, selectedName, footerWide), MenuKit::cream());
+    if (kit.button(loc::tr("START DRILL"), {x + wide - l.launchWidth - 12, kLaunchY + 16}, {l.launchWidth, 46}, MenuKit::Look::Green, selected != nullptr) && selected)
+        go(map, selected->file);
     ImGui::PopID();
-    // at the end: it reads again the lists that were being drawn
+
+    // Import can invalidate the saved drill list, so do it after drawing it.
     if (!imports) return;
     if (const DrillPlan* fresh = importDrill()) {
+        menuDrill.clear();
         for (const auto& [file, name] : mapNames) {
             if (textOf(file) != fresh->map) continue;
             program.map = file;
             program.defense = fresh->defense;
+            break;
         }
     }
 }
 
 void App::playPage() {
+    using namespace play_menu;
     HudArt& art = kit.art;
+    const Layout l = layout(kit.width());
     int& sub = subpage[MatchPage];
     sub = std::clamp(sub, 0, 1);
-    if (kit.button("QUIT GAME", {kSide, 988}, {220, 52})) kit.ask("quit");
+    if (kit.button(loc::tr("QUIT GAME"), {l.side, 988}, {220, 52})) kit.ask("quit");
     updateButton(false);
     const std::string version = "ValEngine " + options.version;
-    art.text(HudArt::Regular, 9, {kit.width() - kSide - art.measure(HudArt::Regular, 9, version).x, 1010}, version, MenuKit::cream(.5f));
-    kit.subtabs({"MAPS", "MODES"}, sub);
+    art.text(HudArt::Regular, 9, {kit.width() - l.side - art.measure(HudArt::Regular, 9, version).x, 1010}, version, MenuKit::cream(.5f));
+    kit.subtabs({loc::tr("MAPS"), loc::tr("MODES")}, sub);
     if (sub == 0) mapsPage();
     else {
-        const float n = float(modes().size()), wide = (kit.width() - 2 * kSide - kGap * (n - 1)) / n;
-        float x = kSide;
+        const float n = float(modes().size()), wide = (kit.width() - 2 * l.side - kGap * (n - 1)) / n;
+        float x = l.side;
         for (const Place& p : modes()) {
-            if (placeCard(p.map, {x, kTopY}, {wide, kBottom - kTopY}, p.title, p.about)) go(p.map);
+            if (placeCard(p.map, {x, kTop}, {wide, kBottom - kTop}, loc::tr(std::string_view(p.title)), loc::tr(std::string_view(p.about)))) go(p.map);
             x += wide + kGap;
         }
     }
 
-    if (kit.confirm("quit", "QUIT GAME", "Close ValEngine? Your settings and your weapons are saved.", "QUIT")) ui.quit = true;
+    if (kit.confirm("quit", loc::tr("QUIT GAME"), loc::tr("Close ValEngine? Your settings and your weapons are saved."), loc::tr("QUIT"))) ui.quit = true;
 }

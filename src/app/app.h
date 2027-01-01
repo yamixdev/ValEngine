@@ -258,7 +258,7 @@ private:
     bool placeCard(const std::wstring& map, ImVec2 at, ImVec2 size, const std::string& title, const std::string& about, bool isChosen = false);
     void mapsPage();
     void mapDrills(const std::wstring& map, const std::string& title);
-    enum class CardPress { None, Play, Share };
+    enum class CardPress { None, Select, Share };
     CardPress drillCard(ImVec2 at, ImVec2 size, const SavedDrill& drill);
 
     // menu/settings_tabs.cpp and menu/crosshair_tab.cpp
@@ -335,7 +335,7 @@ private:
     Program& program;
     Renderer& renderer;
     Settings settings;
-    std::string settingsFile;
+    std::filesystem::path settingsFile;
     HWND window = nullptr;
     float dpi = 1;
     Level level;
@@ -351,7 +351,7 @@ private:
     double drillNoticeAt = 0, drillSharedAt = -9, settingsNoticeAt = -99;
     DrillPlan importedDrill;
     std::unique_ptr<DrillEditor> editor;  // instead of the drill, while it is being made
-    std::filesystem::path drillShared;
+    std::filesystem::path drillShared, menuDrill;  // the latter is selected on the Play page
     std::filesystem::path drillFile, drillToDelete;  // drillFile: the one open, made in the editor
     struct DrillList {
         std::vector<SavedDrill> drills;

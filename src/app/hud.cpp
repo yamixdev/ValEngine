@@ -1,5 +1,7 @@
 // What is drawn over the image while playing: crosshair, HUD of the game, bots' hitboxes and scoreboard. The look is in hud_style.h.
 #include "app/app.h"
+#include "app/locale.h"
+#include <cstdlib>
 #include "app/crosshair_view.h"
 #include "app/hud_style.h"
 #include <algorithm>
@@ -193,8 +195,16 @@ void App::hudTop() {
     else if (drill) top.role = GameHud::Role::Attacker;
     gameHud.drawTop(top);
     if (!drill) return;
-    if (const Drill::News news = drill->news(); !news.text.empty())
-        gameHud.drawOutcome({news.text, news.with, news.good, news.since, news.left});
+    if (const Drill::News news = drill->news(); !news.text.empty()) {
+        std::string detail = news.with;
+        constexpr std::string_view record = "BEST TIME: ";
+        if (detail.starts_with(record)) detail = loc::tr("BEST TIME: ") + detail.substr(record.size());
+        else if (detail.ends_with(" KILL") || detail.ends_with(" KILLS")) {
+            const int kills = std::atoi(detail.c_str());
+            detail = loc::count(kills, "KILL", "KILLS", "УБИЙСТВО", "УБИЙСТВА", "УБИЙСТВ");
+        }
+        gameHud.drawOutcome({loc::tr(news.text), detail, news.good, news.since, news.left});
+    }
 }
 
 void App::hudBoard() {
@@ -207,17 +217,17 @@ void App::hudBoard() {
         char accuracy[16];
         std::snprintf(accuracy, sizeof accuracy, "%.1f%%", r.accuracy * 100);
         if (!r.title.empty()) board.place = r.title;
-        board.columns = {{"SCORE", 0, {text(r.score)}}, {"ACCURACY", 0, {accuracy}}, {"COMBO", 0, {text(r.combo)}},
-            {"BEST", 0, {text(r.bestCombo)}}, {"PERFECT", 0, {text(r.perfects)}}, {"OK", 0, {text(r.oks)}}, {"MISS", 0, {text(r.misses)}}};
+        board.columns = {{loc::tr("SCORE"), 0, {text(r.score)}}, {loc::tr("ACCURACY"), 0, {accuracy}}, {loc::tr("COMBO"), 0, {text(r.combo)}},
+            {loc::tr("BEST"), 0, {text(r.bestCombo)}}, {loc::tr("PERFECT"), 0, {text(r.perfects)}}, {loc::tr("OK"), 0, {text(r.oks)}}, {loc::tr("MISS"), 0, {text(r.misses)}}};
     } else if (drill) {
         board.place = drillTitle;
-        board.columns = {{"KILLS", 0, {text(s.kills)}}, {"DEATHS", 0, {text(deaths)}}, {"ACCURACY", 0, {percent(s.hits, s.shots)}},
-            {"HS %", 0, {percent(s.head, s.hits)}}};
+        board.columns = {{loc::tr("KILLS"), 0, {text(s.kills)}}, {loc::tr("DEATHS"), 0, {text(deaths)}}, {loc::tr("ACCURACY"), 0, {percent(s.hits, s.shots)}},
+            {loc::tr("HS %"), 0, {percent(s.head, s.hits)}}};
         for (const auto& [name, value] : drill->columns()) board.columns.push_back({name, 0, {value}});
     } else {
         // nobody plays from afar: the ping never changes
-        board.columns = {{"ULTIMATE", 144, {abilities ? text(abilities->ultimate.now) + " / " + text(abilities->ultimate.most) : "0 / 7"}}, {"KDA", 144, {text(s.kills), text(deaths), "0"}},
-            {"LOADOUT", 180, {}, loadout[0].empty() ? loadout[1] : loadout[0]}, {"PING", 66, {"0"}}};
+        board.columns = {{loc::tr("ULTIMATE"), 144, {abilities ? text(abilities->ultimate.now) + " / " + text(abilities->ultimate.most) : "0 / 7"}}, {"KDA", 144, {text(s.kills), text(deaths), "0"}},
+            {loc::tr("LOADOUT"), 180, {}, loadout[0].empty() ? loadout[1] : loadout[0]}, {loc::tr("PING"), 66, {"0"}}};
     }
     for (GameHud::Column& c : board.columns)
         if (c.width == 0) c.width = GameHud::Board::kColumns / float(board.columns.size());
@@ -228,16 +238,16 @@ void App::hudInfo() {
     if (!gameHud.art.ready()) return;
     gameHud.art.begin(screenSize());
     const auto whole = [](float v) { return std::to_string(int(std::lround(v))); };
-    const auto fps = [&](std::optional<double> v) { return v ? whole(float(*v)) : std::string("n/a"); };
+    const auto fps = [&](std::optional<double> v) { return v ? whole(float(*v)) : std::string(loc::tr("n/a")); };
     const auto ms = [](std::optional<double> v) {
-        if (!v) return std::string("n/a");
+        if (!v) return std::string(loc::tr("n/a"));
         char b[24];
-        std::snprintf(b, sizeof b, "%.1fms", *v);
+        std::snprintf(b, sizeof b, loc::tr("%.1fms"), *v);
         return std::string(b);
     };
-    std::vector<std::pair<std::string, std::string>> stats{{"Client FPS", fps(averageFps)}, {"1% Low", fps(worstFps)},
-        {"CPU (Game) Time", ms(cost.game)}, {"CPU (Render) Time", ms(cost.render)}, {"GPU Render Time", ms(cost.gpu)},
-        {"Used Physical Memory", whole(memoryMb) + "MB"}, {"Speed", whole(horizontalSpeed(player))}};
-    if (updateReady()) stats.push_back({"New version", "Esc"});
+    std::vector<std::pair<std::string, std::string>> stats{{loc::tr("Client FPS"), fps(averageFps)}, {loc::tr("1% Low"), fps(worstFps)},
+        {loc::tr("CPU (Game) Time"), ms(cost.game)}, {loc::tr("CPU (Render) Time"), ms(cost.render)}, {loc::tr("GPU Render Time"), ms(cost.gpu)},
+        {loc::tr("Used Physical Memory"), whole(memoryMb) + loc::tr("MB")}, {loc::tr("Speed"), whole(horizontalSpeed(player))}};
+    if (updateReady()) stats.push_back({loc::tr("New version"), "Esc"});
     gameHud.drawStats(stats);
 }

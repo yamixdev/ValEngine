@@ -1,5 +1,6 @@
 // The abilities between the life and the ammo: Widget_Abilities, with one Widget_Ability_Standard for each.
 #include "app/game_hud/game_hud.h"
+#include "app/locale.h"
 #include "app/game_hud/key_icon.h"
 #include "game/settings/keys.h"
 #include <algorithm>
@@ -86,5 +87,5 @@ void GameHud::drawAbilities(const Abilities& a) {
     for (const float x : {at.x, at.x + kWide - 1}) art.rect({x, at.y}, {1, kHigh}, {});
     art.rect({at.x + kInside, at.y + kInside}, {kWide - 2 * kInside, kHigh - 2 * kInside}, {1, 1, 1, .2f});
     art.rect({at.x + kInside, at.y + kInside}, {(kWide - 2 * kInside) * a.left, kHigh - 2 * kInside}, kTime);
-    art.centered(HudArt::Regular, 8, {at.x + kWide / 2, at.y + kHigh + 10}, "[ PRESS AGAIN TO DASH ]", HudColor{1, 1, 1, .5f});
+    art.centered(HudArt::Regular, 8, {at.x + kWide / 2, at.y + kHigh + 10}, loc::tr("[ PRESS AGAIN TO DASH ]"), HudColor{1, 1, 1, .5f});
 }

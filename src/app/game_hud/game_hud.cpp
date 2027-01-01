@@ -1,4 +1,5 @@
 #include "app/game_hud/game_hud.h"
+#include "app/locale.h"
 #include "app/game_hud/key_icon.h"
 #include <algorithm>
 #include <cmath>
@@ -198,20 +199,26 @@ void GameHud::drawInventory(const std::array<Item, 3>& items, int inHand) {
         art.text(HudArt::Regular, 10, {right - 35, middle - key.y / 2}, item.key, tint);
 
         const HudImage* icon = art.find("gun:" + item.weapon);
-        const ImVec2 size = fitted(icon, 185, 40), title = art.measure(HudArt::Regular, 10, item.title),
+        const std::string itemTitle = k == 2 ? loc::tr("MELEE") : item.title;
+        const ImVec2 size = fitted(icon, 185, 40), title = art.measure(HudArt::Regular, 10, itemTitle),
             skin = art.measure(HudArt::Light, 8, item.skin);
         const float edge = right - 80, top = middle - (size.y + 2 + title.y + skin.y) / 2;
         art.image(icon, {edge - size.x, top}, size, tint);
         if (!held) continue;
         const HudColor name{1, 1, 1, .75f * alpha};
-        art.text(HudArt::Regular, 10, {edge - title.x, top + size.y + 2}, item.title, name);
+        art.text(HudArt::Regular, 10, {edge - title.x, top + size.y + 2}, itemTitle, name);
         art.text(HudArt::Light, 8, {edge - skin.x, top + size.y + 2 + title.y}, item.skin, name);
     }
 }
 
+// Only these engine-generated fallback labels are translated, never agent/player names.
+static std::string fighterLabel(const GameHud::Fighter& f) {
+    return f.me ? loc::tr("Me") : f.face.empty() && f.name == "Bot" ? loc::tr("Bot") : f.name;
+}
+
 float GameHud::fighterWidth(const Row& r, bool left) const {
     const Fighter& f = left ? r.killer : r.victim;
-    float w = 68 + std::min(art.measure(HudArt::Medium, 12, f.name).x, 160.f) + 5;
+    float w = 68 + std::min(art.measure(HudArt::Medium, 12, fighterLabel(f)).x, 160.f) + 5;
     if (!left) return w;
     if (const HudImage* gun = art.find("kill:" + r.weapon)) w += std::min(gun->w * 24 / gun->h, 130.f) + 10;
     return w + (r.wall ? 34 : 0) + (r.head ? 34 : 0);
@@ -225,8 +232,11 @@ float GameHud::drawFighter(const Row& r, bool left, float edge, float y, float a
     const auto at = [&](float x, float w) { return left ? edge + x : edge - x - w; };
     art.gradient({at(0, width), y}, {width, kRowHeight}, team.faded(alpha), !left);
     art.portrait(art.find("agent:" + f.face), {at(0, 68), y}, {68, kRowHeight}, f.me ? kMine : team, alpha, !left);
-    std::string name = f.name;
-    while (name.size() > 1 && art.measure(HudArt::Medium, 12, name).x > 160) name.pop_back();
+    std::string name = fighterLabel(f);
+    while (!name.empty() && art.measure(HudArt::Medium, 12, name).x > 160) {
+        while (!name.empty() && (name.back() & 0xC0) == 0x80) name.pop_back();
+        if (!name.empty()) name.pop_back();
+    }
     const ImVec2 size = art.measure(HudArt::Medium, 12, name);
     art.text(HudArt::Medium, 12, {at(68, size.x), y + (kRowHeight - size.y) / 2}, name, HudColor{1, 1, 1, alpha}, kNameEdge.faded(alpha));
     if (left) {

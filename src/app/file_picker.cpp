@@ -1,4 +1,5 @@
 #include "app/file_picker.h"
+#include "app/locale.h"
 #include "app/window.h"
 #include <chrono>
 #include <shobjidl.h>
@@ -10,10 +11,13 @@ static std::filesystem::path askVideo(HWND owner) {
     {
         Microsoft::WRL::ComPtr<IFileOpenDialog> dialog;
         Microsoft::WRL::ComPtr<IShellItem> item;
-        const COMDLG_FILTERSPEC types[] = {{L"Videos", L"*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi;*.wmv"}, {L"All files", L"*.*"}};
+        // Keep dialog-owned strings alive through Show; patterns and native paths stay unchanged.
+        const std::wstring videos = loc::wide(loc::tr("Videos")), all = loc::wide(loc::tr("All files"));
+        const std::wstring title = loc::wide(loc::tr("Choose the video of the song"));
+        const COMDLG_FILTERSPEC types[] = {{videos.c_str(), L"*.mp4;*.m4v;*.mov;*.mkv;*.webm;*.avi;*.wmv"}, {all.c_str(), L"*.*"}};
         PWSTR name = nullptr;
         if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))
-            && SUCCEEDED(dialog->SetFileTypes(2, types)) && SUCCEEDED(dialog->SetTitle(L"Choose the video of the song"))
+            && SUCCEEDED(dialog->SetFileTypes(2, types)) && SUCCEEDED(dialog->SetTitle(title.c_str()))
             && SUCCEEDED(dialog->Show(owner)) && SUCCEEDED(dialog->GetResult(&item))
             && SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &name))) {
             chosen = name;

@@ -1,4 +1,5 @@
 #include "app/refresher.h"
+#include "app/locale.h"
 #include "engine/core/data_versions.h"
 #include "game/rhythm/beatmap.h"
 #include <algorithm>
@@ -81,5 +82,5 @@ std::string Refresher::news() const {
     const std::string folder = name.parent_path().string(), stem = name.stem().string();
     const char* what = folder == "hands" ? "hands" : folder == "agents" ? "agents" : folder == "voices" ? "voices" : folder == "icons" ? "pictures of the skins"
         : folder == "surfaces" ? "steps" : folder == "banners" ? "kill banners" : folder == "skins" ? "skins" : nullptr;
-    return (now_.empty() ? std::string("starting") : what ? what : stem) + ", " + std::to_string(waiting_.size()) + " left";
+    return (now_.empty() ? std::string(loc::tr("starting")) : what ? loc::tr(what) : stem) + ", " + loc::tr("remaining: ") + std::to_string(waiting_.size());
 }

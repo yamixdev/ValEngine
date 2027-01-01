@@ -1,5 +1,6 @@
 // What the editor of drills shows: the marks on the floor of the map and, over them, the panels, in the look of the HUD of the game.
 #include "app/drills/drill_editor.h"
+#include "app/locale.h"
 #include "app/game_hud/key_icon.h"
 #include "game/settings/keys.h"
 #include <algorithm>
@@ -78,7 +79,14 @@ namespace {
         }
     };
 
-    std::string plural(size_t n, const char* what) { return std::to_string(n) + " " + what + (n == 1 ? "" : "S"); }
+    std::string plural(size_t n, const char* what) {
+        const std::string_view w(what);
+        if (w == "PATH") return loc::count(int(n), "PATH", "PATHS", "МАРШРУТ", "МАРШРУТА", "МАРШРУТОВ");
+        if (w == "PLACE") return loc::count(int(n), "PLACE", "PLACES", "ПОЗИЦИЯ", "ПОЗИЦИИ", "ПОЗИЦИЙ");
+        if (w == "BOT") return loc::count(int(n), "BOT", "BOTS", "БОТ", "БОТА", "БОТОВ");
+        if (w == "SECOND") return loc::count(int(n), "SECOND", "SECONDS", "СЕКУНДА", "СЕКУНДЫ", "СЕКУНД");
+        return loc::count(int(n), "STEP", "STEPS", "ТОЧКА", "ТОЧКИ", "ТОЧЕК");
+    }
     std::string capitals(std::string t) {
         for (char& c : t)
             if (c >= 'a' && c <= 'z') c = char(c - 32);
@@ -105,7 +113,7 @@ void DrillEditor::draw(GameHud& hud, const Camera& view, float aspect, const Key
     hud.art.diamond({x, 540}, 4.5f, kShade, true);
     hud.art.diamond({x, 540}, 3, kWhite, true);
     if (const float k = std::clamp((2.4f - sinceRefused_) / .4f, 0.f, 1.f); k > 0)
-        hud.art.centered(HudArt::Title, 26, {x, 600}, refused_, kWhite.faded(k), kEnemy.faded(k));
+        hud.art.centered(HudArt::Title, 26, {x, 600}, loc::tr(refused_), kWhite.faded(k), kEnemy.faded(k));
     drawTitle(hud);
     drawCard(hud);
     drawKeys(hud, keys);
@@ -147,7 +155,7 @@ void DrillEditor::drawMarks(HudArt& art, const Camera& view, float aspect) const
             p.ring(b, kRing * (q + 1 == s.path.size() ? .8f : .35f), opens, k, width);
             if (!blocked || *paths_[i].blocked != q || k < .5f) continue;
             if (ImVec2 at; p.at((a + b) * .5f + Vec3{0, 0, 60}, at))
-                art.centered(HudArt::Title, 20, {at.x / unit, at.y / unit}, "NO WAY THROUGH", kWhite.faded(k), kEnemy.faded(k));
+                art.centered(HudArt::Title, 20, {at.x / unit, at.y / unit}, loc::tr("NO WAY THROUGH"), kWhite.faded(k), kEnemy.faded(k));
         }
         // of the one chosen, where it aims on the way
         if (chosen && !s.path.empty() && i < rehearsal.watched.size()) {
@@ -176,7 +184,7 @@ void DrillEditor::drawMarks(HudArt& art, const Camera& view, float aspect) const
         p.ring(at, kRing, color, k, 2.2f);
         p.ring(at, kRing * .55f, color, k, 1.4f);
         if (ImVec2 s; p.at(at + Vec3{0, 0, 120}, s))
-            art.centered(HudArt::Title, 24, {s.x / unit, s.y / unit}, "START", kWhite.faded(k), kAlly.faded(k));
+            art.centered(HudArt::Title, 24, {s.x / unit, s.y / unit}, loc::tr("START"), kWhite.faded(k), kAlly.faded(k));
     }
     if (sites)
         for (const BombSite& s : *sites) {
@@ -186,14 +194,14 @@ void DrillEditor::drawMarks(HudArt& art, const Camera& view, float aspect) const
             const Vec3 c[4] = {{s.from.x, s.from.y, z}, {s.to.x, s.from.y, z}, {s.to.x, s.to.y, z}, {s.from.x, s.to.y, z}};
             for (int k = 0; k < 4; k++) p.dashes(c[k], c[(k + 1) % 4], kMine.packed(), .45f, 1.6f, 0);
             if (ImVec2 at; p.at({middle.x, middle.y, z}, at))
-                art.centered(HudArt::Title, 26, {at.x / unit, at.y / unit}, "SITE " + s.name, kMine.faded(.6f));
+                art.centered(HudArt::Title, 26, {at.x / unit, at.y / unit}, loc::tr("SITE ") + s.name, kMine.faded(.6f));
         }
     if (plan.spike) {
         const bool allowed = !sites || onSite(plan.spike->pos);
         // from where it can be defused
         const Vec3 at = plan.spike->pos + lift;
         p.ring(at, Spike::kReach, (allowed ? kMine : kEnemy).packed(), .8f, 1.6f);
-        if (ImVec2 s; p.at(at + Vec3{0, 0, 90}, s)) art.centered(HudArt::Title, 24, {s.x / unit, s.y / unit}, allowed ? "SPIKE" : "SPIKE, OUT OF THE BOMB SITE", kWhite,
+        if (ImVec2 s; p.at(at + Vec3{0, 0, 90}, s)) art.centered(HudArt::Title, 24, {s.x / unit, s.y / unit}, allowed ? loc::tr("SPIKE") : loc::tr("SPIKE, OUT OF THE BOMB SITE"), kWhite,
             (allowed ? kMine : kEnemy).faded(.6f));
     }
     // where a click would put one
@@ -208,12 +216,12 @@ void DrillEditor::drawTitle(GameHud& hud) const {
     const std::string title = shortened(art, HudArt::Title, kTitle, capitals(plan.fullTitle()), 700);
     const auto [least, most] = plan.bots();
     std::vector<std::string> facts{plural(plan.spots.size(), plan.defense ? "PATH" : "PLACE")};
-    if (plan.defense) facts.push_back(plural(size_t(plan.atOnce), "BOT") + " AT ONCE");
-    else if (!plan.spots.empty()) facts.push_back((least == most ? "" : std::to_string(least) + " TO ") + plural(size_t(most), "BOT") + " EACH ROUND");
-    if (plan.spike && plan.defense) facts.push_back(plural(size_t(plan.enemies), "BOT") + " EACH ROUND");
-    if (plan.spike) facts.push_back("SPIKE, " + plural(size_t(plan.spike->seconds), "SECOND"));
-    else if (plan.defense) facts.push_back("WITHOUT END");
-    else facts.push_back(plan.seconds ? plural(size_t(plan.seconds), "SECOND") : "NO TIME LIMIT");
+    if (plan.defense) facts.push_back(plural(size_t(plan.atOnce), "BOT") + loc::tr(" AT ONCE"));
+    else if (!plan.spots.empty()) facts.push_back((least == most ? "" : std::to_string(least) + loc::tr(" TO ")) + plural(size_t(most), "BOT") + loc::tr(" EACH ROUND"));
+    if (plan.spike && plan.defense) facts.push_back(plural(size_t(plan.enemies), "BOT") + loc::tr(" EACH ROUND"));
+    if (plan.spike) facts.push_back(loc::tr("SPIKE, ") + plural(size_t(plan.spike->seconds), "SECOND"));
+    else if (plan.defense) facts.push_back(loc::tr("WITHOUT END"));
+    else facts.push_back(plan.seconds ? plural(size_t(plan.seconds), "SECOND") : loc::tr("NO TIME LIMIT"));
     float all = kGap * float(facts.size() - 1);
     for (const std::string& f : facts) all += art.measure(HudArt::Medium, kSmall, f, 1).x;
     const float width = std::max({420.f, art.measure(HudArt::Title, kTitle, title).x + 80, all + 60});
@@ -227,7 +235,7 @@ void DrillEditor::drawTitle(GameHud& hud) const {
         x += w + kGap;
         if (i + 1 < facts.size()) art.diamond({x - kGap / 2, kTop + 72}, 3, kEnemy, true);
     }
-    if (failed) art.centered(HudArt::Medium, 13, {center, kTop + kHeight + 22}, "COULD NOT SAVE THIS DRILL", kEnemy, kShade, 1);
+    if (failed) art.centered(HudArt::Medium, 13, {center, kTop + kHeight + 22}, loc::tr("COULD NOT SAVE THIS DRILL"), kEnemy, kShade, 1);
 }
 
 void DrillEditor::drawCard(GameHud& hud) const {
@@ -242,25 +250,25 @@ void DrillEditor::drawCard(GameHud& hud) const {
     const DrillSpot* s = selected_ >= 0 && size_t(selected_) < plan.spots.size() ? &plan.spots[size_t(selected_)] : nullptr;
     if (s && plan.defense) {
         static constexpr const char* kWays[] = {"RUNNING", "WALKING", "JUMP AT THE END", "RUNNING"};
-        lines = {{kWheelUp, "Weapon", s->gun < 0 ? "ANY" : capitals(gunName(BotGun(s->gun)))}, {'E', "Path goes on to there", plural(s->path.size(), "STEP")},
-            {'E', "On a step, to take it out", ""}, {'Q', "Comes", kWays[int(s->way)]}, {'C', "At the end", s->crouched ? "CROUCHED" : "STANDING"},
-            {VK_RBUTTON, "Aims there, on the way too", ""}, {VK_LBUTTON, "Hold on it or a step, to move", ""}, {'X', "Delete", ""}};
+        lines = {{kWheelUp, loc::tr("Weapon"), s->gun < 0 ? loc::tr("ANY") : capitals(gunName(BotGun(s->gun)))}, {'E', loc::tr("Path goes on to there"), plural(s->path.size(), "STEP")},
+            {'E', loc::tr("On a step, to take it out"), ""}, {'Q', loc::tr("Comes"), loc::tr(kWays[int(s->way)])}, {'C', loc::tr("At the end"), s->crouched ? loc::tr("CROUCHED") : loc::tr("STANDING")},
+            {VK_RBUTTON, loc::tr("Aims there, on the way too"), ""}, {VK_LBUTTON, loc::tr("Hold on it or a step, to move"), ""}, {'X', loc::tr("Delete"), ""}};
     } else if (s) {
         static constexpr const char* kWays[] = {"RUNNING", "WALKING", "JUMPING", "TO CROUCH"};
-        lines = {{kWheelUp, "Weapon", s->gun < 0 ? "ANY" : capitals(gunName(BotGun(s->gun)))}, {'C', "Stance", s->crouched ? "CROUCHED" : "STANDING"},
-            {VK_RBUTTON, "Look there", ""}, {'E', s->opens ? "Comes out there, or stays" : "Come out there", s->opens ? "" : "STAYS"}};
-        if (s->opens) lines.push_back({'Q', "Comes out", kWays[int(s->way)]});
-        lines.push_back({VK_LBUTTON, "Hold to move", ""});
-        lines.push_back({'X', "Delete", ""});
+        lines = {{kWheelUp, loc::tr("Weapon"), s->gun < 0 ? loc::tr("ANY") : capitals(gunName(BotGun(s->gun)))}, {'C', loc::tr("Stance"), s->crouched ? loc::tr("CROUCHED") : loc::tr("STANDING")},
+            {VK_RBUTTON, loc::tr("Look there"), ""}, {'E', s->opens ? loc::tr("Comes out there, or stays") : loc::tr("Come out there"), s->opens ? "" : loc::tr("STAYS")}};
+        if (s->opens) lines.push_back({'Q', loc::tr("Comes out"), loc::tr(kWays[int(s->way)])});
+        lines.push_back({VK_LBUTTON, loc::tr("Hold to move"), ""});
+        lines.push_back({'X', loc::tr("Delete"), ""});
     } else
-        lines = {{VK_LBUTTON, plan.defense ? "Place a bot where it comes from" : "Place a bot, on the floor or a box", ""}, {VK_LBUTTON, "Hold and drag to turn it", ""}, {VK_LBUTTON, "On a bot, to change it", ""},
-            {'P', "You start there, looking this way", ""}};
-    if (!s) lines.push_back({'G', plan.spike ? "Spike there; on it, to take it out" : "Plant the spike, on a bomb site", ""});
+        lines = {{VK_LBUTTON, plan.defense ? loc::tr("Place a bot where it comes from") : loc::tr("Place a bot, on the floor or a box"), ""}, {VK_LBUTTON, loc::tr("Hold and drag to turn it"), ""}, {VK_LBUTTON, loc::tr("On a bot, to change it"), ""},
+            {'P', loc::tr("You start there, looking this way"), ""}};
+    if (!s) lines.push_back({'G', plan.spike ? loc::tr("Spike there; on it, to take it out") : loc::tr("Plant the spike, on a bomb site"), ""});
     const float height = kHead + (s ? kGun : 0) + kRow * float(lines.size()) + 12, top = 540 - height / 2;
     hud.drawFrame({kLeft, top}, {kWidth, height}, kGlass);
     float y = top + kHead / 2 + 2;
-    beside(art, HudArt::Title, 30, {kLeft + kSides, y}, s ? "BOT " + std::to_string(selected_ + 1) : plan.defense ? "DEFENSE EDITOR" : "DRILL EDITOR", s ? kMine : kText);
-    if (s && s->opens) beside(art, HudArt::Medium, 11, {kLeft + kWidth - kSides, y}, "COMES OUT", kOpens, true);
+    beside(art, HudArt::Title, 30, {kLeft + kSides, y}, s ? loc::tr("BOT ") + std::to_string(selected_ + 1) : plan.defense ? loc::tr("DEFENSE EDITOR") : loc::tr("DRILL EDITOR"), s ? kMine : kText);
+    if (s && s->opens) beside(art, HudArt::Medium, 11, {kLeft + kWidth - kSides, y}, loc::tr("COMES OUT"), kOpens, true);
     art.rect({kLeft + kSides, top + kHead - 4}, {kWidth - 2 * kSides, 1}, kText.faded(.25f));
     y = top + kHead;
     if (s) {
@@ -269,13 +277,14 @@ void DrillEditor::drawCard(GameHud& hud) const {
             const float k = std::min((kWidth - 2 * kSides) / gun->w, (kGun - 22) / gun->h);
             art.image(gun, {kLeft + (kWidth - gun->w * k) / 2, y + (kGun - gun->h * k) / 2}, {gun->w * k, gun->h * k});
         } else
-            art.centered(HudArt::Title, 30, {kLeft + kWidth / 2, y + kGun / 2}, "ANY WEAPON", kText.faded(.6f));
+            art.centered(HudArt::Title, 30, {kLeft + kWidth / 2, y + kGun / 2}, loc::tr("ANY WEAPON"), kText.faded(.6f));
         y += kGun;
     }
     for (const Line& l : lines) {
         const float middle = y + kRow / 2;
         keyIcon::draw(art, l.key, {kLeft + kSides + (kKeys - 16 - keyIcon::width(art, l.key)) / 2, middle - keyIcon::kHeight / 2});
-        beside(art, HudArt::Regular, 14, {kLeft + kSides + kKeys, middle}, l.does, kText);
+        const float room = kWidth - 2 * kSides - kKeys - art.measure(HudArt::Medium, 13, l.now).x - 10;
+        beside(art, HudArt::Regular, 14, {kLeft + kSides + kKeys, middle}, shortened(art, HudArt::Regular, 14, l.does, room), kText);
         beside(art, HudArt::Medium, 13, {kLeft + kWidth - kSides, middle}, l.now, kMine, true);
         y += kRow;
     }
@@ -288,8 +297,8 @@ void DrillEditor::drawKeys(GameHud& hud, const Keys& keys) const {
         const char* does;
         bool on = false;
     };
-    const std::vector<Item> items{{{keys.play}, "PLAY"}, {{'F'}, rehearsal.playing ? "STOP" : "WATCH THEM MOVE", rehearsal.playing}, {{'Z'}, "UNDO"},
-        {{keys.up, keys.down}, "UP / DOWN"}, {{keys.fast}, "FASTER"}, {{VK_ESCAPE}, plan.spike ? "NAME, BOTS AND SPIKE" : "NAME, BOTS AND TIME"}};
+    const std::vector<Item> items{{{keys.play}, loc::tr("PLAY")}, {{'F'}, rehearsal.playing ? loc::tr("STOP") : loc::tr("WATCH THEM MOVE"), rehearsal.playing}, {{'Z'}, loc::tr("UNDO")},
+        {{keys.up, keys.down}, loc::tr("UP / DOWN")}, {{keys.fast}, loc::tr("FASTER")}, {{VK_ESCAPE}, plan.spike ? loc::tr("NAME, BOTS AND SPIKE") : loc::tr("NAME, BOTS AND TIME")}};
     constexpr float kHeight = 60, kBottom = 1056, kGap = 34, kNear = 6, kText2 = 12, kSides = 28;
     float all = kGap * float(items.size() - 1);
     const auto width = [&](const Item& i) {

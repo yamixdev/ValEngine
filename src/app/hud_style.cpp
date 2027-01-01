@@ -1,4 +1,6 @@
 #include "app/hud_style.h"
+#include "engine/core/bytes.h"
+#include <array>
 #include <algorithm>
 #include <filesystem>
 
@@ -16,15 +18,35 @@ namespace {
 }
 
 void hud::mergeSymbols(float size) {
+    // ImGui 1.93 bakes glyphs on demand. Share these font sources across all HUD
+    // faces instead of loading the complete CJK collection once per face.
+    static auto fallback = [] {
+        std::array<Bytes, 3> data;
+        const char* files[] = {"C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\seguisym.ttf", "C:\\Windows\\Fonts\\YuGothM.ttc"};
+        for (size_t i = 0; i < data.size(); ++i)
+            if (!readWhole(files[i], data[i])) data[i].clear();
+        return data;
+    }();
+    ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+    if (atlas->Fonts.empty()) {
+        ImFontConfig basic;
+        basic.SizePixels = size;
+        atlas->AddFontDefault(&basic);
+    }
     ImFontConfig merge;
     merge.MergeMode = true;
-    for (const char* file : {"C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\seguisym.ttf", "C:\\Windows\\Fonts\\YuGothM.ttc"})
-        if (std::filesystem::exists(file)) ImGui::GetIO().Fonts->AddFontFromFileTTF(file, size, &merge);
+    merge.FontDataOwnedByAtlas = false;  // the shared source buffers outlive every HUD/context
+    for (auto& data : fallback)
+        if (data.size() > 100)
+            atlas->AddFontFromMemoryTTF(data.data(), int(data.size()), size, &merge);
 }
 
 void hud::loadFonts() {
-    if (const char* heavy = "C:\\Windows\\Fonts\\impact.ttf"; std::filesystem::exists(heavy))
+    numbers = nullptr;
+    if (const char* heavy = "C:\\Windows\\Fonts\\impact.ttf"; std::filesystem::exists(heavy)) {
         numbers = ImGui::GetIO().Fonts->AddFontFromFileTTF(heavy, 32);
+        if (numbers) mergeSymbols(32);
+    }
 }
 
 void hud::draw(Font f, ImVec2 c, float size, ImU32 color, const char* text, ImDrawList* list) {

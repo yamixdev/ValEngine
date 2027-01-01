@@ -1,6 +1,7 @@
 // The menu over the match, which is also the main menu: the bar with its pages, and the page of the match itself. Each other page has
 // a file of its own.
 #include "app/app.h"
+#include "app/locale.h"
 #include <algorithm>
 #include <cctype>
 #include <iterator>
@@ -33,13 +34,13 @@ void App::drawMenu() {
     showcase.coverWanted = kMenuCover;
     showcase.room.aside = showcase.room.panels = showcase.room.platform = 0;
     std::vector<const char*> names;
-    for (const Entry& e : kEntries) names.push_back(e.page == MatchPage && level.isMenu ? "PLAY" : e.name);
+    for (const Entry& e : kEntries) names.push_back(loc::tr(e.page == MatchPage && level.isMenu ? "PLAY" : e.name));
     if (kit.tabs(names, page)) ui.captureAction = -1;
     std::string where = "BACK";  // in the Collection, it says what is open
     if (page == CollectionPage) where = shelf.agents ? "AGENT" : shelf.weapon.empty() ? "COLLECTION" : shelf.weapon == kKnife ? "MELEE" : shelf.weapon;
     for (char& c : where) c = char(std::toupper(static_cast<unsigned char>(c)));
     const bool inside = page == CollectionPage && (!shelf.weapon.empty() || shelf.agents);
-    if (!playing && kit.back(where.c_str())) {
+    if (!playing && kit.back(inside && !shelf.weapon.empty() && shelf.weapon != kKnife ? where.c_str() : loc::tr(where.c_str()))) {
         if (inside) {
             shelf.weapon.clear();
             shelf.agents = false;
@@ -52,7 +53,7 @@ void App::drawMenu() {
     };
     // apart from the page: it stays where it is when the page changes
     if (!playing && !inside
-        && kit.bottom(level.isMenu ? "BACK TO PLAY" : page == MatchPage ? "RESUME" : page == CollectionPage ? "CLOSE COLLECTION" : "CLOSE SETTINGS", 0, MenuKit::Look::Main)) closes();
+        && kit.bottom(loc::tr(level.isMenu ? "BACK TO PLAY" : page == MatchPage ? "RESUME" : page == CollectionPage ? "CLOSE COLLECTION" : "CLOSE SETTINGS"), 0, MenuKit::Look::Main)) closes();
 
     // what was seen goes away before what was chosen comes
     constexpr double kLeaves = .07;
@@ -109,13 +110,13 @@ void App::restartMatch() {
 void App::matchSide() {
     std::string title = drill || editor ? drillTitle : rhythm ? "Rhythm" : level.isSkinsRange ? "Skins range" : textOf(level.name);
     for (char& c : title) c = char(std::toupper(static_cast<unsigned char>(c)));
-    kit.sideTitle(editor ? "EDITING" : "PLAYING", title);
-    if (!editor && kit.side("RESTART")) restartMatch();
-    if (kit.side("CHANGE MODE")) go(L"Menu");
-    if (kit.side("QUIT GAME")) kit.ask("quit");
+    kit.sideTitle(editor ? loc::tr("EDITING") : loc::tr("PLAYING"), drill || editor || (!rhythm && !level.isSkinsRange) ? title : loc::tr(title));
+    if (!editor && kit.side(loc::tr("RESTART"))) restartMatch();
+    if (kit.side(loc::tr("LEAVE MATCH"))) go(L"Menu");
+    if (kit.side(loc::tr("QUIT GAME"))) kit.ask("quit");
     updateButton(true);
     kit.sideGap(18);
-    if (kit.confirm("quit", "QUIT GAME", "Close ValEngine? Your settings and your weapons are saved.", "QUIT")) ui.quit = true;
+    if (kit.confirm("quit", loc::tr("QUIT GAME"), loc::tr("Close ValEngine? Your settings and your weapons are saved."), loc::tr("QUIT"))) ui.quit = true;
 }
 
 void App::matchPage() {
@@ -123,17 +124,17 @@ void App::matchPage() {
     if (!hasWeapons) return;
     const char* own = rhythm ? "SONGS" : editor ? "DRILL" : takesDrills() ? "ATTACK" : level.isSkinsRange ? "BOTS" : nullptr;
     std::vector<const char*> names;
-    if (own) names.push_back(own);
+    if (own) names.push_back(loc::tr(own));
     const bool hasOptions = takesDrills() && !editor;
-    if (hasOptions) names.insert(names.end(), {"DEFENSE", "OPTIONS"});
-    names.push_back("SKIN TEST");
+    if (hasOptions) names.insert(names.end(), {loc::tr("DEFENSE"), loc::tr("OPTIONS")});
+    names.push_back(loc::tr("SKIN TEST"));
     int& sub = subpage[MatchPage];
     sub = std::clamp(sub, 0, int(names.size()) - 1);
     kit.subtabs(names, sub);
     if (sub == int(names.size()) - 1) return skinTestRows();
     if (sub == 2) {
         kit.beginList("options", MenuKit::kUnderSubtabs);
-        kit.section("DRILLS");
+        kit.section(loc::tr("DRILLS"));
         drillRows();
         return kit.endList();
     }
@@ -148,21 +149,21 @@ void App::matchPage() {
 }
 
 void App::abilityRow() {
-    kit.onOff("Infinite Abilities", settings.endlessAbilities,
-        "Off, abilities are spent and recharge as they do in a match. On, they never run out.");
+    kit.onOff(loc::tr("Infinite Abilities"), settings.endlessAbilities,
+        loc::tr("Off, abilities are spent and recharge as they do in a match. On, they never run out."));
 }
 
 void App::rangeRows() {
-    kit.section("BOTS");
-    std::vector<std::string> guns{"Random"};
+    kit.section(loc::tr("BOTS"));
+    std::vector<std::string> guns{loc::tr("Random")};
     for (int g = 0; g < kBotGuns; g++) guns.push_back(gunName(BotGun(g)));
     int gun = int(settings.botsGun) + 1;
-    if (kit.dropdown("Weapon", gun, guns)) {
+    if (kit.dropdown(loc::tr("Weapon"), gun, guns)) {
         settings.botsGun = float(gun - 1);
         restartBots();
     }
-    kit.onOff("Armor", settings.botsArmor);
-    kit.onOff("Show Hitboxes", settings.botsHitboxes);
+    kit.onOff(loc::tr("Armor"), settings.botsArmor);
+    kit.onOff(loc::tr("Show Hitboxes"), settings.botsHitboxes);
     abilityRow();
 }
 
@@ -171,20 +172,20 @@ void App::skinTestRows() {
     auto& q = Weapon::match;
     Weapon& inHand = hand == 2 ? knife : weapon;
     kit.beginList("skin test", MenuKit::kUnderSubtabs);
-    kit.section("KILLS");
-    kit.onOff("Loop Kills From 1 to 5", settings.loopKills, "After the ace, the next kill is the first again. Off: the kills keep counting up.");
+    kit.section(loc::tr("KILLS"));
+    kit.onOff(loc::tr("Loop Kills From 1 to 5"), settings.loopKills, loc::tr("After the ace, the next kill is the first again. Off: the kills keep counting up."));
     if (inHand.ready())
-        if (const int which = kit.actions("Simulate a kill with what is in the hand", "", {"KILL", "HEADSHOT", "RESET"}); which == 2) weapon.clearKills();
+        if (const int which = kit.actions(loc::tr("Simulate a kill with what is in the hand"), "", {loc::tr("KILL"), loc::tr("HEADSHOT"), loc::tr("RESET")}); which == 2) weapon.clearKills();
         else if (which >= 0) {
             ui.menuOpen = false;
             q.victim = botRenderer.agents.anyPortrait();
             celebrateKill(inHand, which == 1);
         }
-    kit.section("MATCH STATE THAT SOME SKINS REACT TO");
-    kit.onOff("MVP: Leading in Kills", q.mvp);
-    kit.onOff("Round Has Started", q.started);
-    kit.onOff("Next Kill Is the Last of the Round", q.last);
-    kit.slider("Kills in the Match", q.total, 0, 40);
-    kit.slider("Kills This Round", q.inRound, 0, 10);
+    kit.section(loc::tr("MATCH STATE THAT SOME SKINS REACT TO"));
+    kit.onOff(loc::tr("MVP: Leading in Kills"), q.mvp);
+    kit.onOff(loc::tr("Round Has Started"), q.started);
+    kit.onOff(loc::tr("Next Kill Is the Last of the Round"), q.last);
+    kit.slider(loc::tr("Kills in the Match"), q.total, 0, 40);
+    kit.slider(loc::tr("Kills This Round"), q.inRound, 0, 10);
     kit.endList();
 }

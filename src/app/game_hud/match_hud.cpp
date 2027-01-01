@@ -1,5 +1,6 @@
 // The top of the screen (GameInfoHUD) and the scoreboard (scoreboardContent) of the game.
 #include "app/game_hud/game_hud.h"
+#include "app/locale.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -104,14 +105,14 @@ void GameHud::drawBoard(const Board& board) {
     const float shown = board.alive ? 1 : .5f, middle = row + kCard / 2;
     const HudColor mine = kMe.faded(shown), text = kText.faded(shown);
     art.image(art.find("face:" + board.face), {left + 1, row}, {kCard, kCard - 1}, kWhite.faded(shown));
-    const ImVec2 title = art.measure(HudArt::Medium, 9, "NAME", kTitleSpacing), name = art.measure(HudArt::Medium, 12, board.name);
-    art.centered(HudArt::Medium, 9, {left + 77 + title.x / 2, top + kHead / 2}, "NAME", kWhite, kNone, kTitleSpacing);
+    const ImVec2 title = art.measure(HudArt::Medium, 9, loc::tr("NAME"), kTitleSpacing), name = art.measure(HudArt::Medium, 12, board.name);
+    art.centered(HudArt::Medium, 9, {left + 77 + title.x / 2, top + kHead / 2}, loc::tr("NAME"), kWhite, kNone, kTitleSpacing);
     art.centered(HudArt::Medium, 12, {left + 75 + name.x / 2, middle}, board.name, mine);
     float x = left + kColumns;
     bool dark = false;
     for (const Column& c : board.columns) {
         band(x, c.width, std::exchange(dark, !dark) ? .3f : .5f);
-        art.centered(HudArt::Medium, 9, {x + c.width / 2, top + kHead / 2}, c.title, kWhite, kNone, kTitleSpacing);
+        art.centered(HudArt::Medium, 9, {x + c.width / 2, top + kHead / 2}, loc::tr(c.title), kWhite, kNone, kTitleSpacing);
         const float each = c.width / float(std::max<size_t>(c.values.size(), 1));
         for (size_t k = 0; k < c.values.size(); k++)
             art.centered(HudArt::Medium, 11, {x + each * (float(k) + .5f), middle}, c.values[k], mine);
@@ -133,7 +134,7 @@ void GameHud::drawBoard(const Board& board) {
 void GameHud::drawVersion(const std::string& version) {
     constexpr HudColor kVersion{.156f, .156f, .156f};
     if (version.empty()) return;
-    const std::string text = "Client Version: " + version;
+    const std::string text = loc::tr("Client Version: ") + version;
     const ImVec2 size = art.measure(HudArt::Regular, 10, text);
     art.text(HudArt::Regular, 10, {art.width() - 51 - size.x, 1066 - size.y / 2}, text, kVersion);
 }
@@ -143,7 +144,7 @@ void GameHud::drawStats(const std::vector<std::pair<std::string, std::string>>& 
     constexpr HudColor kBack{.7917f, .7917f, .7917f, .2f}, kName{.8125f, .8125f, .8125f}, kValue{.2396f, .8567f, 1};
     float x = 16;
     for (const auto& [name, value] : stats) {
-        const std::string label = name + ": ";
+        const std::string label = loc::tr(name) + ": ";
         const ImVec2 a = art.measure(HudArt::Regular, 10, label), b = art.measure(HudArt::Bold, 10, value);
         const float width = a.x + b.x + 6;
         art.rect({x, 0}, {width, 17}, kBack);

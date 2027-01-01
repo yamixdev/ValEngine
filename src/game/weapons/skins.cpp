@@ -1,4 +1,5 @@
 #include "game/weapons/skins.h"
+#include "app/locale.h"
 #include <cstring>
 #include <fstream>
 #include <utility>
@@ -97,7 +98,7 @@ std::string screenLogLine(const std::string& l) {
     for (const auto& [a, b] : kSteps)
         if (r.starts_with(a) && std::strlen(a) > best.size()) {
             best = a;
-            at = b;
+            at = loc::tr(b);
         }
     if (best.empty()) return {};
     std::string d = r.substr(best.size());

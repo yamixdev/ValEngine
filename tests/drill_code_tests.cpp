@@ -1,4 +1,5 @@
 #include "game/drills/drill_code.h"
+#include "app/menu/play_layout.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -28,6 +29,25 @@ static bool same(const DrillPlan& a, const DrillPlan& b) {
 
 // With a folder, also checks every drill in it and prints their codes: drill_code_tests <folder>
 int main(int argc, char** argv) {
+    {
+        // The narrowest selectable ratio, standard widescreen and ultrawide.
+        for (const float width : {1350.f, 1440.f, 1728.f, 1920.f, 2560.f}) {
+            const auto l = play_menu::layout(width);
+            verifies("play map cards and launch controls stay within the page", l.mapCardWidth >= 150
+                && l.stageX > l.side + l.maps && l.stageWidth >= 600 && l.launchWidth >= 180
+                && l.stageX + l.stageWidth <= width - l.side + .01f);
+        }
+        SavedDrill a, b;
+        a.file = "a.drill";
+        a.spots = 1;
+        b.file = "b.drill";
+        b.spots = 0;
+        const std::vector<const SavedDrill*> current{&a, &b};
+        verifies("select only a still-available playable drill", play_menu::selected(current, a.file) == &a
+            && !play_menu::selected(current, b.file) && !play_menu::selected(current, "gone.drill")
+            && !play_menu::selected(current, {}));
+        verifies("changing map or side invalidates selection", !play_menu::selected({&b}, a.file));
+    }
     DrillPlan p;
     p.title = "Entrada pela Main \xC3\xA9 r\xC3\xA1pida";
     p.map = "Triad";

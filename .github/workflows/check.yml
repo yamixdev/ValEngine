@@ -14,6 +14,8 @@ jobs:
       - name: No key and nothing of the game
         shell: powershell
         run: tools/check_clean.ps1
+      - name: Validate UI translations
+        run: python tests/check_locale.py
       - name: What a change of the extractor affects
         shell: powershell
         run: tools/affected.ps1

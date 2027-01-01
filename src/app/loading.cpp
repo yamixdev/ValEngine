@@ -1,5 +1,6 @@
 // What is seen while a place opens, with the layout of the game's own (MapIntroV3): its picture, its name and what will be played there.
 #include "app/app.h"
+#include "app/locale.h"
 #include <imgui_impl_dx11.h>
 #include <algorithm>
 #include <cctype>
@@ -7,23 +8,17 @@
 #include <cmath>
 #include <utility>
 
-namespace {
-    std::string upper(std::string t) {
-        for (char& c : t) c = char(std::toupper(static_cast<unsigned char>(c)));
-        return t;
-    }
-}
-
 // Only immutable display data is read while the level and gear workers are running.
 void App::prepareLoadingPicture() {
     loadingMap = textOf(level.name);
     loadingTitle = "VALENGINE";
     loadingSubtitle.clear();
     if (!level.isMenu) {
-        loadingTitle = !level.file.empty() ? mapTitle(level.name) : upper(loadingMap);
-        if (level.isSkinsRange) loadingTitle = "SKINS RANGE";
+        loadingTitle = mapTitle(level.name);
+        if (level.isSkinsRange) loadingTitle = loc::tr("SKINS RANGE");
+        if (level.name == L"Rhythm") loadingTitle = loc::tr("RHYTHM");
         DrillPlan plan;
-        if (!options.drill.empty() && loadPlan(plan, options.drill)) loadingSubtitle = upper(plan.fullTitle());
+        if (!options.drill.empty() && loadPlan(plan, options.drill)) loadingSubtitle = plan.fullTitle();
     }
 }
 
@@ -41,10 +36,12 @@ void App::loadingPicture(float done, float alpha) {
     kit.skewed(0, wide, 820, 1080, 0, {none, none, full, full});
 
     const HudColor cream = MenuKit::cream(.95f * alpha), pale = HudColor{1, 1, 1, .75f * alpha}, faint = HudColor{1, 1, 1, .5f * alpha};
-    art.text(HudArt::Title, 120, {69, 36}, loadingTitle, cream);
+    const float titleWidth = art.measure(HudArt::Title, 120, loadingTitle).x;
+    const float titlePoints = titleWidth > wide - 152 ? 120 * (wide - 152) / titleWidth : 120;
+    art.text(HudArt::Title, titlePoints, {69, 36}, loadingTitle, cream);
     float y = 212;
     if (!loadingSubtitle.empty()) {
-        art.text(HudArt::Medium, 15, {76, y}, loadingSubtitle, pale, {0, 0, 0, 0}, 1, 4);
+        art.text(HudArt::Medium, 15, {76, y}, kit.shortened(HudArt::Medium, 15, loadingSubtitle, wide - 152), pale);
         y += 36;
     }
     art.rect({76, y + 6}, {76, 2}, faint);
@@ -52,7 +49,7 @@ void App::loadingPicture(float done, float alpha) {
     art.rect({76, y + 38}, {2, 2}, faint);
     art.rect({76, y + 43}, {2, 2}, faint);
 
-    art.text(HudArt::Medium, 11, {76, 996}, "LOADING", pale, {0, 0, 0, 0}, 1, 4);
+    art.text(HudArt::Medium, 11, {76, 996}, loc::tr("LOADING"), pale);
     const float line = wide - 152;
     art.rect({76, 1026}, {line, 2}, HudColor{1, 1, 1, .2f * alpha});
     art.rect({76, 1025}, {line * std::clamp(done, 0.f, 1.f), 4}, MenuKit::green(alpha));

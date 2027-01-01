@@ -1,5 +1,6 @@
 // The doors, the glass and the plates of the map: the key, the bullets, and what is seen and heard of them.
 #include "app/app.h"
+#include "app/locale.h"
 #include "app/game_hud/key_icon.h"
 #include <algorithm>
 #include <cmath>
@@ -103,5 +104,5 @@ void App::hudUse() {
     };
     if (vp[12] * center.x + vp[13] * center.y + vp[14] * center.z + vp[15] < 5) return;  // behind
     gameHud.drawUse(settings.keys.t[ActUse][0] ? settings.keys.t[ActUse][0] : settings.keys.t[ActUse][1],
-        seconds ? "Available in " + std::to_string(seconds) + (seconds == 1 ? " Second" : " Seconds") : "TOGGLE DOOR", !seconds, place);
+        seconds ? loc::tr("Available in ") + loc::count(seconds, "Second", "Seconds", "секунду", "секунды", "секунд") : loc::tr("TOGGLE DOOR"), !seconds, place);
 }

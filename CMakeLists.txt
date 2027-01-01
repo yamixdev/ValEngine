@@ -10,12 +10,19 @@ set(IMGUI third_party/imgui)
 add_library(imgui STATIC
   ${IMGUI}/imgui.cpp ${IMGUI}/imgui_draw.cpp ${IMGUI}/imgui_tables.cpp ${IMGUI}/imgui_widgets.cpp
   ${IMGUI}/backends/imgui_impl_win32.cpp ${IMGUI}/backends/imgui_impl_dx11.cpp)
+# The renderer also includes ImGui types directly. All translation units must share its character width.
+add_compile_definitions(IMGUI_USE_WCHAR32)
 target_include_directories(imgui PUBLIC ${IMGUI} ${IMGUI}/backends)
 
 # The versions of what is read from the game go inside the application.
 file(READ data_versions.txt DATA_VERSIONS)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS data_versions.txt)
 configure_file(src/engine/core/data_versions_text.h.in generated/data_versions_text.h @ONLY)
+
+# Shared display vocabulary for the application, the first-run UI and the thin launcher.
+add_library(val_locale STATIC src/app/locale.cpp)
+target_include_directories(val_locale PUBLIC src)
+target_compile_definitions(val_locale PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 # Rules without video or sound: everything here is tested without opening a window.
 add_library(val_rules STATIC
@@ -56,7 +63,7 @@ add_library(val_rules STATIC
   src/game/weapons/recoil.cpp
   src/game/weapons/weapon_stats.cpp)
 target_include_directories(val_rules PUBLIC src PRIVATE "${CMAKE_BINARY_DIR}/generated")
-target_link_libraries(val_rules PUBLIC user32)
+target_link_libraries(val_rules PUBLIC user32 val_locale)
 
 # Video, sound and files. Knows nothing about weapons, bots or modes.
 add_library(val_engine STATIC
@@ -168,12 +175,12 @@ target_link_libraries(ValEngine PRIVATE val_game val_update val_install imgui wi
 # What the player opens, next to the folder of the game.
 add_executable(launcher WIN32 src/launcher/main.cpp src/app/app.rc)
 set_target_properties(launcher PROPERTIES OUTPUT_NAME ValEngine RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/launcher")
-target_link_libraries(launcher PRIVATE val_install)
+target_link_libraries(launcher PRIVATE val_install val_locale)
 target_compile_definitions(launcher PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 
 enable_testing()
 set(STATS_FILE "${CMAKE_SOURCE_DIR}/tests/weapon_stats.txt")
-foreach(name abilities chat movement recoil bots crosshair rhythm light attack_drill defense_drill drill_code spike narration walls ways scene scene_cache load_ownership key_poll frame_timing viewmodel_scratch skin_collection valorant_config dropped_prop audio_mix)
+foreach(name abilities chat movement recoil bots crosshair rhythm light attack_drill defense_drill drill_code spike narration walls ways scene scene_cache load_ownership key_poll frame_timing viewmodel_scratch skin_collection valorant_config locale audio_mix dropped_prop utf8)
   add_executable(${name}_tests tests/${name}_tests.cpp)
   target_link_libraries(${name}_tests PRIVATE val_rules)
   target_compile_definitions(${name}_tests PRIVATE STATS_FILE="${STATS_FILE}")

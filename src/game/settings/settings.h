@@ -2,11 +2,14 @@
 #include "game/ui/crosshair.h"
 #include "game/player/movement.h"
 #include "game/settings/keys.h"
+#include "engine/core/language.h"
+#include <filesystem>
 #include <string>
 
 inline constexpr size_t kMaxCrosshairs = 15;
 
 struct Settings {
+    loc::Preference language = loc::Preference::System;
     static constexpr MovementSettings mov{};  // game values, not editable
     // same as in the game: see degreesPerCount. adsSens and scopeSens multiply the sensitivity while aiming
     float sens = 0.4f, adsSens = 1, scopeSens = 1;
@@ -23,10 +26,10 @@ struct Settings {
     float showHud = 1;  // off: only the crosshair and the kill banner stay
     float showChat = 1;  // off: no message comes up; its key still opens the chat, also without the HUD
     float showInfo = 1, volume = 0.5f;
+    float effectsVolume = 1, uiVolume = 1, voiceVolume = 1;
     float musicVolume = .6f, musicOffset = 0;  // rhythm mode; offset in ms: positive for sound that reaches the ear late
     float musicVideo = 0, editorVideo = 1;  // the video of the song: behind the orbs while playing, and in the beatmap editor
     float editorSnap = 0;  // beatmap editor: orbs stick to the beat grid; off, orbs go exactly where they are put
-    float effectsVolume = 1, uiVolume = 1, voiceVolume = 1;
     float hitVolume = .6f, hitSound = 0;  // rhythm mode; hitSound: position in the list of hit_sounds.cpp
     float musicBanner = 0;  // kill banner on each perfect; off, as it covers the orbs
     float blood = 1;  // on bots: 1 blood, 0 sparks
@@ -48,5 +51,5 @@ struct Settings {
     bool botsNear = false;
 };
 
-bool loadSettings(Settings& a, const std::string& file);
-bool saveSettings(const Settings& a, const std::string& file);
+bool loadSettings(Settings& a, const std::filesystem::path& file);
+bool saveSettings(const Settings& a, const std::filesystem::path& file);

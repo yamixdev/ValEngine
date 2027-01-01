@@ -1,0 +1,38 @@
+"""Audit the two UI languages without opening any local game files."""
+import json
+from pathlib import Path
+import re
+import sys
+
+root = Path(__file__).resolve().parents[1]
+src = root / 'src'
+entries = {}
+errors = []
+q = r'"(?:\\.|[^"\\])*"'
+tables = sorted((src/'app').glob('locale_*.inc'))
+linked = set(re.findall(r'#include "app/(locale_[^"]+\.inc)"', (src/'app'/'locale.cpp').read_text(encoding='utf-8')))
+if linked != {p.name for p in tables}:
+    errors.append('Catalogs used at runtime differ from the catalogs under test')
+for table in tables:
+    for line, text in enumerate(table.read_text(encoding='utf-8').splitlines(), 1):
+        if not text.strip() or text.lstrip().startswith('//'):
+            continue
+        row = re.fullmatch(r'\s*VE_TEXT\(\s*('+q+r')\s*,\s*('+q+r')\s*\)\s*', text)
+        if not row:
+            errors.append(f'{table.name}:{line}: malformed entry')
+            continue
+        en, ru = map(json.loads, row.groups())
+        if not en or not ru.strip() or '\ufffd' in ru or '???' in ru:
+            errors.append(f'{table.name}:{line}: blank or damaged translation for {en!r}')
+        if en in entries:
+            errors.append(f'{table.name}:{line}: repeated translation key {en!r}')
+        entries[en] = ru
+used = {'GETTING THE GAME READY', 'Language', 'System', 'Reading the scenery', 'Packages open'}
+for p in src.rglob('*.cpp'):
+    for lit in re.findall(r'\bloc::tr\(\s*('+q+r')\s*\)', p.read_text(encoding='utf-8')):
+        used.add(json.loads(lit))
+for missing in sorted(used-entries.keys()):
+    errors.append('Missing translation: '+missing)
+if errors:
+    sys.exit('\n'.join(errors))
+print(f'{len(entries)} RU/EN entries; all literal lookup keys present')

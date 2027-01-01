@@ -1,5 +1,6 @@
 #include "app/setup.h"
 #include "app/app.h"
+#include "app/locale.h"
 #include "app/hud_style.h"
 #include <algorithm>
 #include <cctype>
@@ -125,69 +126,77 @@ float Setup::progress() const {
     return all ? float(done) / float(all) : 1;
 }
 
-// Nothing can be read: why, in full, and what to do when it is the key or the mappings. y: where the title is.
+// Display only: the raw error from the reader remains unchanged for diagnostics and control flow.
+static std::string setupError(std::string text) {
+    if (text.starts_with("Check the .env file: ") || text.starts_with("VAL_"))
+        return loc::tr("The local resource configuration is incomplete or does not match this installation.");
+    if (text.starts_with("VALORANT not found in "))
+        return loc::tr("The game installation could not be found at the configured location.");
+    return loc::tr(std::string_view(text));
+}
+
+// Text in the early loading screen is wrapped because it must fit even before the regular HUD is ready.
+static float setupParagraph(float x, float y, float width, float size, ImU32 color, const std::string& text) {
+    ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), size, {x, y}, color, text.c_str(), nullptr, width);
+    return y + ImGui::GetFont()->CalcTextSizeA(size, 1e6f, width, text.c_str()).y;
+}
+
+// Report missing or mismatched local data without exposing configuration details in the UI.
 static void drawBlocked(const std::string& why, float x, float y, float width, float u) {
     using hud::Font;
     constexpr const char* kSettings = "Check the .env file: ";  // Program.cs, in the extractor
     const bool isSettings = why.starts_with(kSettings);
-    std::string text = isSettings ? why.substr(std::strlen(kSettings)) : why;
+    std::string text = why;
     if (text.empty()) text = "The reader stopped without saying why. The logs of the setup, in the data folder, may say more.";
-    text[0] = char(std::toupper(static_cast<unsigned char>(text[0])));
-    hud::drawLeft(Font::Number, {x, y}, 54 * u, hud::kWhite, "SOMETHING IS MISSING");
-    hud::drawLeft(Font::Text, {x, y += 62 * u}, 24 * u, hud::kPale, "The game is read from your installed VALORANT, and it could not be read:");
-    y += 36 * u;
-    const float size = 28 * u;
-    text = hud::shortened(text, size, width * 3.5f);  // the message of an exception may be of any size
-    ImGui::GetBackgroundDrawList()->AddText(ImGui::GetFont(), size, {x, y}, hud::kRed, text.c_str(), nullptr, width);
-    y += ImGui::GetFont()->CalcTextSizeA(size, 1e6f, width, text.c_str()).y + 56 * u;
-    if (isSettings) {
-        for (const char* step : {"1.  Next to ValEngine.exe, copy .env.example to a file called .env",
-                 "2.  In it, after VAL_AES_KEY=, write the key of the VALORANT you have installed",
-                 "3.  Put the type mappings of the same version in the folder local, as valorant.usmap"}) {
-            hud::drawLeft(Font::Text, {x, y}, 26 * u, hud::kWhite, step);
-            y += 42 * u;
-        }
-        hud::drawLeft(Font::Text, {x, y += 14 * u}, 22 * u, hud::kLilac, "ValEngine comes with neither of them. README.md says more, in Play.");
-        y += 70 * u;
-    }
-    hud::drawLeft(Font::Text, {x, y}, 24 * u, hud::kWhite, "Enter tries again. Esc closes.");
+    text = setupError(text);
+    hud::drawLeft(Font::Text, {x, y}, 44 * u, hud::kWhite, loc::tr("SOMETHING IS MISSING"));
+    y = setupParagraph(x, y + 34 * u, width, 24 * u, hud::kPale, loc::tr("The game is read from your installed VALORANT, and it could not be read:")) + 16 * u;
+    const float size = 25 * u;
+    text = hud::shortened(text, size, width * 2.7f);  // the message of an exception may be of any size
+    y = setupParagraph(x, y, width, size, hud::kRed, text) + 32 * u;
+    if (isSettings)
+        y = setupParagraph(x, y, width, 23 * u, hud::kPale, loc::tr("Check your local settings, then try again. Your installed game has not been changed.")) + 36 * u;
+    setupParagraph(x, y, width, 23 * u, hud::kWhite, loc::tr("Enter tries again. Esc closes."));
 }
 
 static void drawSetup(const Setup& s, double seconds) {
     using hud::Font;
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
-    const float u = screen.y / 1080, x = screen.x / 2 - 422 * u, right = screen.x / 2 + 422 * u;
+    const float u = screen.y / 1080, width = std::min(1000 * u, screen.x - 80 * u), x = (screen.x - width) / 2, right = x + width;
     ImDrawList* dl = ImGui::GetBackgroundDrawList();
     dl->AddRectFilled({0, 0}, screen, IM_COL32(12, 14, 20, 255));
     const auto last = [&](float y, float size, ImU32 color, const std::string& text) {
         hud::drawLeft(Font::Text, {right - ImGui::GetFont()->CalcTextSizeA(size, 1e6f, 0, text.c_str()).x, y}, size, color, text.c_str());
     };
-    float y = 260 * u;
-    if (s.blocked()) return drawBlocked(*s.blocked(), x, y, right - x, u);
-    hud::drawLeft(Font::Number, {x, y}, 54 * u, hud::kWhite, s.failed() ? "SOMETHING IS MISSING" : "GETTING THE GAME READY");
-    hud::drawLeft(Font::Text, {x, y += 62 * u}, 24 * u, hud::kPale,
-        s.failed() ? "The game is read from your installed VALORANT, and part of it could not be." : "Reading the maps, the weapons and the sounds from your installed VALORANT.");
-    hud::drawLeft(Font::Text, {x, y += 34 * u}, 24 * u, hud::kPale,
-        s.failed() ? "What is ready stays ready. README.md says what is needed, in Play." : "This happens only once and takes a few minutes. Your VALORANT is never changed.");
-    y += 60 * u;
+    float y = 180 * u;
+    if (s.blocked()) return drawBlocked(*s.blocked(), x, y, width, u);
+    hud::drawLeft(Font::Text, {x, y}, 44 * u, hud::kWhite, loc::tr(s.failed() ? "SOMETHING IS MISSING" : "GETTING THE GAME READY"));
+    y = setupParagraph(x, y + 34 * u, width, 23 * u, hud::kPale,
+        loc::tr(s.failed() ? "The game is read from your installed VALORANT, and part of it could not be." : "Reading the maps, the weapons and the sounds from your installed VALORANT.")) + 7 * u;
+    y = setupParagraph(x, y, width, 23 * u, hud::kPale,
+        loc::tr(s.failed() ? "What is ready stays ready. README.md says what is needed, in Play." : "This happens only once and takes a few minutes. Your VALORANT is never changed.")) + 30 * u;
     dl->AddRectFilled({x, y}, {right, y + 4 * u}, IM_COL32(255, 255, 255, 40));
     dl->AddRectFilled({x, y}, {x + (right - x) * s.progress(), y + 4 * u}, hud::kWhite);
-    y += 24 * u;
+    y += 14 * u;
     for (const Setup::Job& j : s.jobs) {
-        y += 44 * u;
+        y += 48 * u;
         const bool failed = j.state == Setup::Failed, waits = j.state == Setup::Waiting;
-        hud::drawLeft(Font::Text, {x, y}, 28 * u, waits ? IM_COL32(236, 230, 255, 110) : hud::kWhite, j.name.c_str());
-        const float room = right - x - ImGui::GetFont()->CalcTextSizeA(28 * u, 1e6f, 0, j.name.c_str()).x - 24 * u;  // beside the name
-        std::string now = waits ? "waiting" : j.state == Setup::Ready ? "ready" : hud::shortened(j.now.empty() ? "starting" : j.now, 22 * u, std::min(560 * u, room));
-        if (j.state == Setup::Reading && j.parts > 1) now = std::to_string(j.done) + " of " + std::to_string(j.parts);
-        last(y, 22 * u, failed ? hud::kRed : hud::kLilac, now);
+        const std::string name = hud::shortened(loc::tr(std::string_view(j.name)), 25 * u, width * .54f);
+        hud::drawLeft(Font::Text, {x, y}, 25 * u, waits ? IM_COL32(236, 230, 255, 110) : hud::kWhite, name.c_str());
+        const float room = width - ImGui::GetFont()->CalcTextSizeA(25 * u, 1e6f, 0, name.c_str()).x - 24 * u;
+        std::string status = waits ? loc::tr("waiting") : j.state == Setup::Ready ? loc::tr("ready") : j.now.empty() ? loc::tr("starting") : setupError(j.now);
+        if (j.state == Setup::Reading && j.parts > 1) status = std::to_string(j.done) + loc::tr(" of ") + std::to_string(j.parts);
+        last(y, 21 * u, failed ? hud::kRed : hud::kLilac, hud::shortened(status, 21 * u, std::min(560 * u, room)));
     }
-    y += 70 * u;
-    if (s.failed()) hud::drawLeft(Font::Text, {x, y}, 24 * u, hud::kWhite, "Enter tries again. Esc closes.");
-    else hud::drawLeft(Font::Text, {x, y}, 22 * u, hud::kLilac, "The agents, the voices and the banners come later, while you already play.");
-    if (!s.failed()) last(y, 22 * u, hud::kLilac, std::to_string(int(seconds) / 60) + ":" + (int(seconds) % 60 < 10 ? "0" : "") + std::to_string(int(seconds) % 60));
+    y += 48 * u;
+    if (s.failed()) setupParagraph(x, y, width, 23 * u, hud::kWhite, loc::tr("Enter tries again. Esc closes."));
+    else {
+        const std::string elapsed = std::to_string(int(seconds) / 60) + ":" + (int(seconds) % 60 < 10 ? "0" : "") + std::to_string(int(seconds) % 60);
+        const float clockWidth = ImGui::GetFont()->CalcTextSizeA(21 * u, 1e6f, 0, elapsed.c_str()).x;
+        setupParagraph(x, y, width - clockWidth - 20 * u, 21 * u, hud::kLilac, loc::tr("The agents, the voices and the banners come later, while you already play."));
+        last(y + 10 * u, 21 * u, hud::kLilac, elapsed);
+    }
 }
-
 // Before the map opens. False: closed by the player.
 bool App::setup() {
     if (options.map.empty() || (test.on && !test.setup)) return true;
@@ -238,18 +247,19 @@ std::string App::reading() const {
         {readingImpacts, "bullet marks"}, {readingSurfaces, "steps"}, {readingVoices, "voices"}, {readingBanners, "kill banners"},
         {readingStats, "weapon numbers"}, {readingSky, "sky"}};
     for (const auto& [on, name] : what)
-        if (on) all += (all.empty() ? "" : ", ") + std::string(name);
+        if (on) all += (all.empty() ? "" : ", ") + std::string(loc::tr(name));
     return all;
 }
 
 std::string App::readingLine() const {
     const std::string all = reading(), again = refresher.news();
-    return !all.empty() ? "Still reading from your VALORANT: " + all : !again.empty() ? "Updating what comes from your VALORANT: " + again : "";
+    return !all.empty() ? loc::tr("Still reading from your VALORANT: ") + all : !again.empty() ? loc::tr("Updating what comes from your VALORANT: ") + again : "";
 }
 
 void App::drawReading() {
     const std::string all = readingLine();
     if (all.empty()) return;
     const float u = ImGui::GetIO().DisplaySize.y / 1080;
-    hud::drawLeft(hud::Font::Text, {24 * u, 1080 * u - 24 * u}, 22 * u, hud::kPale, all.c_str());
+    const std::string shown = hud::shortened(all, 22 * u, ImGui::GetIO().DisplaySize.x - 48 * u);
+    hud::drawLeft(hud::Font::Text, {24 * u, 1080 * u - 24 * u}, 22 * u, hud::kPale, shown.c_str());
 }
