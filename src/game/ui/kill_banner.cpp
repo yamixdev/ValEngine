@@ -8,7 +8,6 @@
 #include <cstring>
 #include <d3dcompiler.h>
 #include <fstream>
-#include <mutex>
 
 struct Constants { float m[4], t[4], uv[4], color[4], mat[4], ex[4], who[4]; };
 static void c(HRESULT h) { if (FAILED(h)) throw std::runtime_error("kill banner graphics"); }
@@ -24,8 +23,13 @@ static FileReader open(const std::filesystem::path& p, const char* mark) {
 
 bool KillBanner::init(ID3D11Device* d, const std::filesystem::path& folder, std::string& error) {
     try {
-        d_ = d;
-        folder_ = folder;
+        // A list refresh can overlap an earlier prepare(). Its workers still read
+        // the folder and device. Avoid rewriting them when only the list changed.
+        if (d_ != d || folder_ != folder) {
+            for (auto& p : allReady_) p.second.wait();
+            d_ = d;
+            folder_ = folder;
+        }
         list_.clear();
         std::ifstream f((folder / L"list.txt").c_str());
         if (!f) throw std::runtime_error("missing banner list");
@@ -83,7 +87,10 @@ void KillBanner::skull(bool yes) {
     for (auto& p : allReady_) p.second.wait();
     skull_ = yes;
     allReady_.clear();
-    texs_.clear();
+    {
+        const CheckedLock g(gate_);
+        texs_.clear();
+    }
     screen_.reset();
     view_ = nullptr;
     if (isReady()) {
@@ -94,7 +101,7 @@ void KillBanner::skull(bool yes) {
 
 std::shared_ptr<KillBanner::Tex> KillBanner::texture(const std::string& name) {
     {
-        std::lock_guard g(gate_);
+        const CheckedLock g(gate_);
         if (auto t = texs_[name].lock()) return t;
     }
     FileReader l = open(folder_ / L"tex" / (skull_ && std::filesystem::exists(folder_ / L"tex" / (name + ".mature.tex"))
@@ -125,21 +132,21 @@ std::shared_ptr<KillBanner::Tex> KillBanner::texture(const std::string& name) {
         r->portrait = true;
         for (int k = 0; k < 3; k++) r->tint[k] = std::pow(float(color >> (16 - 8 * k) & 255) / 255, 2.2f);
     }
-    std::lock_guard g(gate_);
+    const CheckedLock g(gate_);
     texs_[name] = r;
     return r;
 }
 
 std::shared_ptr<SoundEvent> KillBanner::sound(const std::string& name) {
     {
-        std::lock_guard g(gate_);
+        const CheckedLock g(gate_);
         if (auto i = sounds_.find(name); i != sounds_.end()) return i->second;
     }
     FileReader l = open(folder_ / L"sound" / (name + ".sound"), "TRS1");
     auto e = readEvents(l);
     if (e.size() != 1) throw std::runtime_error("bad sound " + name);
     auto r = std::make_shared<SoundEvent>(std::move(e[0]));
-    std::lock_guard g(gate_);
+    const CheckedLock g(gate_);
     return sounds_.emplace(name, r).first->second;
 }
 

@@ -7,7 +7,7 @@
 #include <future>
 #include <map>
 #include <memory>
-#include <mutex>
+#include "engine/core/checked_mutex.h"
 
 class KillBanner {
 public:
@@ -75,9 +75,9 @@ private:
     std::map<std::string, std::pair<int, std::vector<std::string>>> list_;
     std::string color_, error_, name_;
     bool skull_ = true;
-    std::mutex gate_;
-    std::map<std::string, std::weak_ptr<Tex>> texs_;
-    std::map<std::string, std::shared_ptr<SoundEvent>> sounds_;  // the sounds stay: they may be playing when the collection leaves
+    CheckedMutex gate_;
+    std::map<std::string, std::weak_ptr<Tex>> texs_ VAL_GUARDED_BY(gate_);
+    std::map<std::string, std::shared_ptr<SoundEvent>> sounds_ VAL_GUARDED_BY(gate_);  // the sounds stay: they may be playing when the collection leaves
     std::vector<std::pair<std::string, std::shared_future<std::shared_ptr<Set>>>> allReady_;
 
     struct Request {

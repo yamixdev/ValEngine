@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "engine/core/checked_mutex.h"
 #include "engine/render/shader.h"
 #include <d3dcompiler.h>
 #include <wrl/client.h>
@@ -7,14 +8,13 @@
 #include <cstring>
 #include <fstream>
 #include <map>
-#include <mutex>
 #include <string>
 
 namespace {
     using Blob = Microsoft::WRL::ComPtr<ID3DBlob>;
-    std::filesystem::path home;
-    std::map<std::string, Blob> known;
-    std::mutex door;  // places open with several threads
+    CheckedMutex door;
+    std::filesystem::path home VAL_GUARDED_BY(door);
+    std::map<std::string, Blob> known VAL_GUARDED_BY(door);
 
     std::string nameOf(const std::string& all) {
         std::string r;
@@ -44,7 +44,7 @@ namespace {
 void keepShaders(const std::filesystem::path& folder) {
     std::error_code e;
     std::filesystem::create_directories(folder, e);
-    const std::lock_guard lock(door);
+    const CheckedLock lock(door);
     home = folder;
 }
 
@@ -53,7 +53,7 @@ HRESULT compileShader(const char* source, size_t size, const char* entry, const 
         + std::to_string(D3D_COMPILER_VERSION));
     std::filesystem::path file;
     {
-        const std::lock_guard lock(door);
+        const CheckedLock lock(door);
         if (const auto i = known.find(name); i != known.end()) return i->second.CopyTo(code);
         if (!home.empty()) file = home / (name + ".cso");
     }
@@ -64,13 +64,13 @@ HRESULT compileShader(const char* source, size_t size, const char* entry, const 
         if (FAILED(r)) return r;
         if (!file.empty()) {
             // a name of its own: two threads may be doing the same one
-            const auto fresh = home / (name + "." + std::to_string(GetCurrentThreadId()));
+            const auto fresh = file.parent_path() / (name + "." + std::to_string(GetCurrentThreadId()));
             std::ofstream(fresh, std::ios::binary).write(static_cast<const char*>(b->GetBufferPointer()), std::streamsize(b->GetBufferSize()));
             std::error_code e;
             if (std::filesystem::rename(fresh, file, e); e) std::filesystem::remove(fresh, e);
         }
     }
-    const std::lock_guard lock(door);
+    const CheckedLock lock(door);
     known[name] = b;
     return b.CopyTo(code);
 }
