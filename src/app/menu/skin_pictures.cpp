@@ -2,6 +2,9 @@
 #include "engine/core/file_reader.h"
 #include <algorithm>
 #include <array>
+#include <climits>
+#include <chrono>
+#include <iterator>
 #include <fstream>
 
 namespace {
@@ -66,73 +69,138 @@ namespace {
 std::filesystem::path SkinPictures::file(const std::filesystem::path& folder, const std::string& weapon) { return folder / (weapon + ".icons"); }
 
 void SkinPictures::init(ID3D11Device* d, const std::filesystem::path& folder) {
+    // No worker captures this object or device; even a pending result from an old
+    // folder is rejected via its revision.
     d_ = d;
     folder_ = folder;
+    icons_ = {};
+    wallpapers_ = {};
     weapons_.clear();
-    behind_.clear();
+}
+
+void SkinPictures::invalidate(const std::string& weapon) {
+    const auto at = weapons_.find(weapon);
+    if (at == weapons_.end()) return;
+    for (auto& [name, e] : at->second.entries) cache(weapon).drop(e);
+    weapons_.erase(at); // a result for this old revision can no longer be published
+}
+
+void SkinPictures::beginFrame(bool active) {
+    // At most one completed CPU job is uploaded per frame, on the render thread.
+    // All eviction happens now, before ImGui has captured any raw SRV handles.
+    active_ = active;
+    ++frame_;
+    work_.beginFrame();
+    if (work_.ready()) try {
+        Result r = work_.take();
+        const auto w = weapons_.find(r.weapon);
+        if (w != weapons_.end() && w->second.revision == r.revision) {
+            if (r.index) {
+                w->second.start = r.catalog.start;
+                w->second.entries = std::move(r.catalog.entries);
+            } else if (const auto i = w->second.entries.find(r.name); i != w->second.entries.end()) {
+                Entry& e = i->second;
+                if (!active_ || e.lastFrame + 1 != frame_) e.read = false; // stale/off-screen work is not uploaded
+                else if (!r.texture.mips.empty()) {
+                    size_t bytes = 0;
+                    for (const auto& mip : r.texture.mips) bytes += mip.size();
+                    auto& c = cache(r.weapon);
+                    if (!c.admit(bytes, kBudget, capacity(r.weapon), frame_ - 1)) {
+                        e.read = false;
+                        return;
+                    }
+                    std::vector<TextureCpu> textures;
+                    textures.push_back(std::move(r.texture));
+                    auto view = createTextures(d_.Get(), textures)[0];
+                    c.add(e, bytes);
+                    e.image.view = std::move(view);
+                    e.image.w = float(e.w);
+                    e.image.h = float(e.h);
+                }
+            }
+        }
+    } catch (const std::exception&) {} // failed icon stays unavailable until the catalog is refreshed
 }
 
 const HudImage* SkinPictures::of(const std::string& weapon, const std::string& color) { return find(weapon, color); }
 const HudImage* SkinPictures::square(const std::string& weapon, const std::string& color) { return find(weapon, "#" + color); }
-
-const HudImage* SkinPictures::wallpaper(const std::string& color) {
-    const HudImage* image = find(kWallpapers, color);
-    if (!image || (!behind_.empty() && behind_.back() == color)) return image;
-    std::erase(behind_, color);
-    behind_.push_back(color);
-    if (behind_.size() > 4) {
-        Entry& oldest = weapons_[kWallpapers].entries[behind_.front()];
-        oldest.read = false;
-        oldest.image = {};
-        behind_.erase(behind_.begin());
-    }
-    return image;
-}
+const HudImage* SkinPictures::wallpaper(const std::string& color) { return find(kWallpapers, color); }
 
 const HudImage* SkinPictures::find(const std::string& weapon, const std::string& name) try {
-    if (!d_) return nullptr;
+    if (!d_ || !active_) return nullptr;
     const auto [i, isNew] = weapons_.try_emplace(weapon);
     Weapon& w = i->second;
-    if (isNew) {
-        w.file = file(folder_, weapon);
-        std::ifstream f(w.file, std::ios::binary);
-        FileReader l;
-        l.b.resize(1 << 20);  // the list is much smaller than this
-        f.read(l.b.data(), std::streamsize(l.b.size()));
-        l.b.resize(size_t(f.gcount()));
-        char mark[4];
-        l.copy(mark, 4);
-        if (std::memcmp(mark, kVersion, 4)) return nullptr;
-        std::map<std::string, Entry> entries;
-        for (int n = l.one<int>(); n-- > 0;) {
-            const std::string key = l.text();
-            Entry& e = entries[key];
-            e.format = l.one<int>();
-            e.w = l.one<int>();
-            e.h = l.one<int>();
-            e.from = l.one<long long>();
-            e.bytes = l.one<int>();
-        }
-        w.start = (long long)(l.p);
-        w.entries = std::move(entries);
+    if (isNew) w.revision = ++revision_;
+    if (!w.indexed) {
+        if (work_.canSubmit()) w.indexed = work_.submit([path = file(folder_, weapon), weapon, rev = w.revision] {
+            Result r;
+            r.weapon = weapon; r.revision = rev; r.index = true;
+            r.catalog = readIndex(path);
+            return r;
+        });
+        return nullptr;
     }
     const auto at = w.entries.find(name);
     if (at == w.entries.end()) return nullptr;
     Entry& e = at->second;
-    if (e.read) return e.image.view ? &e.image : nullptr;
-    e.read = true;
-    if (e.w <= 0 || e.h <= 0 || e.w > 8192 || e.h > 8192 || e.bytes <= 0 || e.bytes > 1 << 26) return nullptr;
-    std::vector<unsigned char> raw(size_t(e.bytes));
-    std::ifstream f(w.file, std::ios::binary);
-    f.seekg(w.start + e.from);
-    if (!f.read(reinterpret_cast<char*>(raw.data()), e.bytes)) return nullptr;
+    e.lastFrame = frame_;
+    if (e.resident) {
+        cache(weapon).touch(e);
+        return &e.image;
+    }
+    if (!e.read && work_.canSubmit()) {
+        const SkinPictureLayout layout = skinPictureLayout(e.format, e.w, e.h);
+        if (!layout.input || e.bytes <= 0 || size_t(e.bytes) < layout.input || layout.resident > kBudget) {
+            e.read = true; // invalid/oversized input, not a repeatedly retried tile
+            return nullptr;
+        }
+        if (cache(weapon).fits(layout.resident, kBudget, capacity(weapon), frame_ - 1)) e.read = work_.submit([path = file(folder_, weapon), weapon, name, rev = w.revision, start = w.start, info = static_cast<const Info&>(e)] {
+            Result r;
+            r.weapon = weapon; r.name = name; r.revision = rev;
+            r.texture = decode(path, start, info);
+            return r;
+        });
+    }
+    return nullptr;
+} catch (const std::exception&) { return nullptr; }
+
+SkinPictures::Weapon SkinPictures::readIndex(const std::filesystem::path& path) {
+    std::ifstream f(path, std::ios::binary);
+    FileReader l;
+    l.b.resize(1 << 20); // the list is much smaller than this
+    f.read(l.b.data(), std::streamsize(l.b.size()));
+    l.b.resize(size_t(f.gcount()));
+    char mark[4];
+    l.copy(mark, 4);
+    if (std::memcmp(mark, kVersion, 4)) return {};
+    Weapon w;
+    for (size_t n = l.count(28); n-- > 0;) {
+        const std::string key = l.text();
+        Entry& e = w.entries[key];
+        e.format = l.one<int>();
+        e.w = l.one<int>();
+        e.h = l.one<int>();
+        e.from = l.one<long long>();
+        e.bytes = l.one<int>();
+    }
+    w.start = static_cast<long long>(l.p);
+    return w;
+}
+
+TextureCpu SkinPictures::decode(const std::filesystem::path& path, long long start, const Info& e) {
+    const auto layout = skinPictureLayout(e.format, e.w, e.h);
+    if (!layout.input || layout.resident > kBudget || e.bytes <= 0 || size_t(e.bytes) < layout.input) return {};
+    std::vector<unsigned char> raw(layout.input);
+    std::ifstream f(path, std::ios::binary);
+    if (e.from < 0 || e.from > LLONG_MAX - start) return {};
+    f.seekg(start + e.from);
+    if (!f.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size()))) return {};
     TextureCpu t;
     t.format = e.format;
     t.w = e.w;
     t.h = e.h;
     t.srgb = 0;
     const size_t across = size_t(e.w + 3) / 4, down = size_t(e.h + 3) / 4, block = e.format == 1 ? 8 : 16;
-    if (e.format == 87 ? raw.size() < size_t(e.w) * size_t(e.h) * 4 : raw.size() < across * down * block) return nullptr;
     if (e.format == 1 || e.format == 3) {
         std::vector<unsigned char> open(size_t(e.w) * size_t(e.h) * 4);
         Pixel p[16];
@@ -148,10 +216,5 @@ const HudImage* SkinPictures::find(const std::string& weapon, const std::string&
     }
     t.mips.push_back(std::move(raw));
     if (t.format == 87) addSmaller(t);
-    e.image.view = createTextures(d_.Get(), {t})[0];
-    e.image.w = float(e.w);
-    e.image.h = float(e.h);
-    return &e.image;
-} catch (const std::exception&) {
-    return nullptr;
+    return t;
 }

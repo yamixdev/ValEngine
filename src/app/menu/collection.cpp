@@ -5,38 +5,21 @@
 #include <cctype>
 #include <cmath>
 #include <map>
+#include <optional>
 
 namespace {
-    // A skin with its variants: the first is the skin as it comes.
-    struct Family {
-        std::string name;
-        std::vector<const Skin*> looks;  // null: the common look of the weapon
-    };
-
-    std::string baseOf(const std::string& name) { return name.substr(0, name.find(" (Variant")); }
-
-    std::vector<Family> familiesOf(const std::vector<Skin>& skins) {
-        std::vector<Family> r{{"Standard", {nullptr}}};
-        for (const Skin& s : skins) {
-            const std::string base = baseOf(s.name);
-            const auto same = std::find_if(r.begin() + 1, r.end(), [&](const Family& f) { return f.name == base; });
-            if (same == r.end()) r.push_back({base, {&s}});
-            else same->looks.push_back(&s);
-        }
-        return r;
-    }
-
     std::string upper(std::string t) {
         for (char& c : t) c = char(std::toupper(static_cast<unsigned char>(c)));
         return t;
     }
 
-    std::string colorOf(const Skin* s) { return s ? s->color : ""; }
+    const std::string& colorOf(const Skin* s) { static const std::string empty; return s ? s->color : empty; }
 
-    std::vector<std::string> namesOf(const std::string& category) {
-        std::vector<std::string> names;
-        for (const WeaponInfo* w : weaponsOf(category)) names.push_back(w->name);
-        return names;
+    const std::vector<std::string>& namesOf(const std::string& category) {
+        static std::map<std::string, std::vector<std::string>> names;
+        const auto [i, added] = names.try_emplace(category);
+        if (added) for (const WeaponInfo* w : weaponsOf(category)) i->second.push_back(w->name);
+        return i->second;
     }
 
     // The list of skins on the left, and the room the one being looked at has.
@@ -209,21 +192,30 @@ void App::deleteAllSkins() {
 void App::collectionSkins() {
     HudArt& art = kit.art;
     const std::string weaponName = shelf.weapon;
-    const std::vector<Family> families = familiesOf(skinsOf(weaponName));
+    SkinCatalog& catalog = skinCatalogOf(weaponName);
+    const auto& families = catalog.families();
     const std::string inUse = skinInUse[weaponName];
+    // Prioritize the selected detail and its background ahead of visible tiles.
+    // Touch the old wallpaper first so the crossfade never evicts a texture still being shown.
+    if (!showcase.behind.empty()) pictures.wallpaper(showcase.behind);
+    pictures.of(weaponName, shelf.color);
+    if (!shelf.color.empty()) pictures.wallpaper(shelf.color);
 
     kit.typing(filter, sizeof filter, "Search", {kListX, 191}, {kListWide, 50}, 12, true);
     kit.beginArea("skins", {kListX, kListY}, {kListWide, kListEnd - kListY});
-    const ImGuiTextFilter wanted(filter);
-    int n = 0;
-    const Family* open = &families[0];
-    for (const Family& f : families) {
+    std::optional<ImGuiTextFilter> wanted;
+    const auto& visible = catalog.filtered(filter, [&](const char* name) {
+        if (!wanted) wanted.emplace(filter);
+        return wanted->PassFilter(name);
+    });
+    const size_t n = visible.size();
+    // Only visit rows that can intersect the viewport; the search result stays cached.
+    const float top = kit.areaTop();
+    const auto [begin, end] = skinVisibleRange(n, top, kListY, kListEnd, kSide, kPitch);
+    for (size_t i = begin; i < end; ++i) {
+        const auto& f = families[visible[i]];
         const bool isOpen = std::any_of(f.looks.begin(), f.looks.end(), [&](const Skin* s) { return colorOf(s) == shelf.color; });
-        if (isOpen) open = &f;
-        const bool passes = std::any_of(f.looks.begin(), f.looks.end(), [&](const Skin* s) { return wanted.PassFilter(s ? s->name.c_str() : "Standard"); });
-        if (!passes) continue;
-        const ImVec2 at{kListX + float(n % 3) * kPitch, kit.areaTop() + float(n / 3) * kPitch};
-        n++;
+        const ImVec2 at{kListX + float(i % 3) * kPitch, top + float(i / 3) * kPitch};
         if (!kit.shows(at.y, kSide)) continue;
         // the variant in use speaks for its skin
         const auto worn = std::find_if(f.looks.begin(), f.looks.end(), [&](const Skin* s) { return colorOf(s) == inUse; });
@@ -242,6 +234,7 @@ void App::collectionSkins() {
     if (!n) art.text(HudArt::Regular, 10.5f, {kListX, kListY + 10}, "No skin with this name.", MenuKit::cream(.6f));
 
     // the skin being looked at
+    const auto* open = &catalog.selected(shelf.color);
     const auto looked = std::find_if(open->looks.begin(), open->looks.end(), [&](const Skin* s) { return colorOf(s) == shelf.color; });
     const Skin* skin = looked == open->looks.end() ? open->looks[0] : *looked;
     const std::string color = colorOf(skin);

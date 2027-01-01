@@ -34,11 +34,13 @@ bool App::isCurrent(const std::filesystem::path& p, const char* version) {
     return f.read(m, 4) && std::memcmp(m, version, 4) == 0;
 }
 
-std::vector<Skin>& App::skinsOf(const std::string& n) {
+SkinCatalog& App::skinCatalogOf(const std::string& n) {
     auto i = skins.find(n);
-    if (i == skins.end()) i = skins.emplace(n, loadSkins(dataFolder / (n + ".skins"))).first;
+    if (i == skins.end()) i = skins.try_emplace(n, loadSkins(dataFolder / (n + ".skins"))).first;
     return i->second;
 }
+
+const std::vector<Skin>& App::skinsOf(const std::string& n) { return skinCatalogOf(n).skins(); }
 
 const Skin* App::findSkin(const std::string& n, const std::string& color) {
     for (const Skin& k : skinsOf(n))
@@ -420,6 +422,16 @@ void App::pollRefresher() {
     first.push_back("hands/" + agentInUse + ".hands");
     for (const auto& w : catalog()) addSkin(w.name);
     refresher.step(first, request.reading || extracting == 0 || readingSpike || readingAbilities || !reading().empty());
+
+    // A replacement may have the same names/sizes; discard its old picture index
+    // before commands for this frame can reference it. A pending old revision is ignored.
+    for (auto i = refresher.fresh.begin(); i != refresher.fresh.end();) {
+        const std::filesystem::path p(*i);
+        if (p.parent_path() == "icons" && p.extension() == ".icons") {
+            pictures.invalidate(p.stem().string());
+            i = refresher.fresh.erase(i);
+        } else ++i;
+    }
 
     // in the hand, they change while the menu is open, never in the middle of a fight; the rest, when the next place opens
     if (playing() || request.reading || refresher.fresh.empty()) return;

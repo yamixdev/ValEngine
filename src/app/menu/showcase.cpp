@@ -119,10 +119,10 @@ void App::renderShowcase(float exposure) {
     const HudImage* next = s.behindWanted.empty() ? nullptr : pictures.wallpaper(s.behindWanted);
     const auto viewOf = [](const HudImage* i) { return i ? i->view.Get() : nullptr; };
     if (s.behind != s.behindWanted && (viewOf(now) == viewOf(next) || !now || (s.room.seen -= dt / .12f) <= 0)) {
-        if (viewOf(now) != viewOf(next)) s.room.seen = 0;
+        s.room.seen = 0; // the next image may still be decoding
         s.behind = s.behindWanted;
         now = next;
-    } else if (s.behind == s.behindWanted) s.room.seen = std::min(s.room.seen + dt / .35f, 1.f);
+    } else if (s.behind == s.behindWanted) s.room.seen = now ? std::min(s.room.seen + dt / .35f, 1.f) : 0;
     s.room.picture = viewOf(now);
     if (now && s.room.platform > 0) s.room.platform = 1 - s.room.seen;  // the picture has its own
     s.room.time = float(time);

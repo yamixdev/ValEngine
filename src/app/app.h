@@ -6,6 +6,7 @@
 #include "app/game_hud/game_hud.h"
 #include "app/menu/menu_kit.h"
 #include "app/menu/skin_pictures.h"
+#include "app/menu/skin_catalog.h"
 #include "app/options.h"
 #include "app/program.h"
 #include "app/rhythm/hit_sounds.h"
@@ -106,7 +107,8 @@ private:
     void connectImpacts();
     void connectSurfaces();
     void readStatsFile();
-    std::vector<Skin>& skinsOf(const std::string& name);
+    SkinCatalog& skinCatalogOf(const std::string& name);
+    const std::vector<Skin>& skinsOf(const std::string& name);
     const Skin* findSkin(const std::string& name, const std::string& color);
     std::filesystem::path weaponFile(const std::string& name) const { return dataFolder / (name + ".weapon"); }
     friend class Setup;
@@ -379,7 +381,7 @@ private:
     Refresher& refresher;
     int refreshFailures = 0;  // already told in the chat
     double extractionChecked = 0, readChecked = 0;
-    std::map<std::string, std::vector<Skin>> skins;
+    std::map<std::string, SkinCatalog> skins;
     std::map<std::string, std::string> skinInUse;  // weapon -> path of the skin in use
 
     struct Request {

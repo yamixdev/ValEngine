@@ -405,6 +405,7 @@ bool App::frame() {
     if (test.on) testSound();
 
     const double uiStart = now();
+    pictures.beginFrame(ui.menuOpen);
     beginInterface();
     if (test.on) testClicks();
     ImGui::NewFrame();
