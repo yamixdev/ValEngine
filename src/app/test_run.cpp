@@ -319,7 +319,11 @@ void App::testFinish() {
         handMax = {std::max(handMax.x, q.x), std::max(handMax.y, q.y), std::max(handMax.z, q.z)};
     }
     if (static const double begin = now(); now() - begin > test.limit) {
-        std::ofstream(test.folder / L"measurement.txt") << "ERROR gave up after " << test.limit << " s\n";
+        std::ofstream report(test.folder / L"measurement.txt");
+        report << "ERROR gave up after " << test.limit << " s\n";
+        // Preserve the evidence of a slow run without taking a screenshot or waiting for the GPU.
+        // This terminal branch returns before the normal report path, so pending slots are recorded once.
+        writeFrameTimings(report);
         ui.quit = true;
         return;
     }

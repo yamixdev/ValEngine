@@ -98,8 +98,11 @@ blocking readback; use an ordinary run without it or `VAL_TRACE` for performance
 starts without flushing/waiting, so delayed results still belong to the frame that issued them. The final pending snapshot says which
 queries were not observed ready at the cutoff; it is not a GPU stall or zero. `unavailable` means no free slot/device, `failed` means a
 query API failed, `disjoint` means timestamp clock invalidation, and `invalid` means an unusable frequency/order. Only `valid` samples
-participate in timing distributions. This GPU scope covers submitted world/UI/final stretch commands, not display scanout or every earlier
-GPU upload. CPU Present is measured separately. Both CSV files are written at the end, not during measured intervals.
+participate in timing distributions. This GPU scope covers world rendering, ImGui rendering and the final stretch blit. It excludes
+work submitted before the timer, such as GPU uploads and the rhythm editor's first still-image render, as well as display scanout.
+CPU Present is measured separately. Both CSV files are written at normal completion or an in-app timeout, not during measured
+intervals. On timeout `measurement.txt` retains its leading `ERROR gave up after ...` line and appends the available timing summary;
+no extra screenshot or forced GPU query waits are performed. An external process kill cannot guarantee a final report.
 
 ## Study commands
 
