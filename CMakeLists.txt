@@ -172,13 +172,18 @@ target_compile_definitions(launcher PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN
 
 enable_testing()
 set(STATS_FILE "${CMAKE_SOURCE_DIR}/tests/weapon_stats.txt")
-foreach(name abilities chat movement recoil bots crosshair rhythm light attack_drill defense_drill drill_code spike narration walls ways scene scene_cache)
+foreach(name abilities chat movement recoil bots crosshair rhythm light attack_drill defense_drill drill_code spike narration walls ways scene scene_cache load_ownership key_poll frame_timing viewmodel_scratch skin_collection)
   add_executable(${name}_tests tests/${name}_tests.cpp)
   target_link_libraries(${name}_tests PRIVATE val_rules)
   target_compile_definitions(${name}_tests PRIVATE STATS_FILE="${STATS_FILE}")
   add_test(NAME ${name} COMMAND ${name}_tests)
   target_link_options(${name}_tests PRIVATE /STACK:8388608)  # they keep whole matches in main
 endforeach()
+# Real D3D11 query lifetime on a headless software device; no assets or game window.
+add_executable(gpu_timer_warp_tests tests/gpu_timer_warp_tests.cpp)
+target_link_libraries(gpu_timer_warp_tests PRIVATE val_engine)
+add_test(NAME gpu_timer_warp COMMAND gpu_timer_warp_tests)
+set_tests_properties(gpu_timer_warp PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
 add_executable(kill_banner_tests tests/kill_banner_tests.cpp)
 target_link_libraries(kill_banner_tests PRIVATE val_game)
 add_test(NAME kill_banner COMMAND kill_banner_tests ${CMAKE_BINARY_DIR}/data/banners -)
