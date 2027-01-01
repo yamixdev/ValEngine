@@ -29,8 +29,11 @@ for table in tables:
         entries[en] = ru
 used = {'GETTING THE GAME READY', 'Language', 'System', 'Reading the scenery', 'Packages open'}
 for p in src.rglob('*.cpp'):
-    for lit in re.findall(r'\bloc::tr\(\s*('+q+r')\s*\)', p.read_text(encoding='utf-8')):
+    source = p.read_text(encoding='utf-8')
+    for lit in re.findall(r'\bloc::tr\(\s*('+q+r')\s*\)', source):
         used.add(json.loads(lit))
+    for first, second in re.findall(r'\bloc::tr\([^;?\n]*?\?\s*('+q+r')\s*:\s*('+q+r')\s*\)', source):
+        used.update(label for label in (json.loads(first), json.loads(second)) if label)
 for missing in sorted(used-entries.keys()):
     errors.append('Missing translation: '+missing)
 if errors:

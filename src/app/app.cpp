@@ -148,8 +148,6 @@ bool App::openWindow(HINSTANCE instance) {
     ImGui::GetIO().IniFilename = nullptr;
     dpi = float(GetDpiForWindow(window)) / 96;
     MenuKit::style(dpi);
-    ImGui::GetIO().Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 16);
-    hud::mergeSymbols(16);  // names of songs
     hud::loadFonts();
     ImGui_ImplWin32_Init(window);
     ImGui_ImplDX11_Init(renderer.dev(), renderer.ctx());

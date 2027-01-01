@@ -127,6 +127,17 @@ CPU Present is measured separately. Both CSV files are written at normal complet
 intervals. On timeout `measurement.txt` retains its leading `ERROR gave up after ...` line and appends the available timing summary;
 no extra screenshot or forced GPU query waits are performed. An external process kill cannot guarantee a final report.
 
+## Language, mixer and dropped-magazine regression checks
+
+The Windows checks use synthetic files and geometry; no game installation is needed for them. The catalogue audit rejects duplicate keys, missing literal lookups and damaged text. The locale, UTF-8, crosshair and drill-code tests cover saved preferences, Cyrillic names, sharing and Unicode paths. The audio tests cover mute, low gain and category isolation. The magazine tests cover floors, steps, slopes, wall contacts and long frames.
+
+For a real-client smoke test, use a separate test copy so existing drills and settings remain intact:
+
+- Start with no saved language choice on Russian and non-Russian Windows. Check the first preparation screen, then switch General → Language twice and restart. In the drill editor, save a Cyrillic name such as **Ёж у выхода**, reopen the drill, and share/import it without losing letters.
+- In Play, launch free exploration and a named drill separately. Change map and side; the old selection must not launch. In the pause menu, Leave Match must return to Play without closing the application.
+- Start at low system volume. In the client compare overall volume at 0, 1 and 10 percent; at 0 there should be silence, including menu clicks. Mute one category at a time; the others must remain audible. Compare near and distant game effects and left/right direction at the same master setting.
+- Watch a reload while stationary and moving, on flat ground, stairs and a slope. Try a default model and a visually different skin. The released prop should not pass through the floor or appear in front of a wall. Shell casings and reload duration should be unchanged.
+
 ## Study commands
 
 The extractor also has commands that show what is in the game files, in `tools/extractor/Study/StudyCommands.cs`. `tools/study` makes

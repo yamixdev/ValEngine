@@ -55,6 +55,8 @@ struct Sound::Data {
     IXAudio2MasteringVoice* output = nullptr;
     std::array<IXAudio2SubmixVoice*, static_cast<size_t>(AudioBus::Count)> buses{};
     IXAudio2SubmixVoice* bus(AudioBus b) const { return buses[static_cast<size_t>(b)]; }
+    float appliedMaster = -1;
+    std::array<float, static_cast<size_t>(AudioBus::Count)> appliedBuses{};
     AudioOutput kind = AudioOutput::Game;
     IXAudio2SubmixVoice* blend = nullptr;
     IXAudio2SubmixVoice* level = nullptr;  // the volume, between the limiter and the output
@@ -62,7 +64,13 @@ struct Sound::Data {
     std::mt19937 rnd{std::random_device{}()};
     bool with = false, hasMeter = false;
 
+    void resetMix() { appliedMaster = -1; appliedBuses.fill(-1); }
+    static void setGain(IXAudio2Voice* voice, float gain, float& applied) {
+        if (gain != applied && SUCCEEDED(voice->SetVolume(gain))) applied = gain;
+    }
+
     void shutdown() {
+        resetMix();
         for (auto& v : voices) v.v->DestroyVoice();
         voices.clear();
         laps.clear();
@@ -84,12 +92,14 @@ Sound::~Sound() { d_->shutdown(); }
 
 bool Sound::init(std::string& error, AudioOutput output) {
     if (d_->output) return true;
+    d_->resetMix();
     d_->kind = output;
     const auto fail = [&]() { error = "no sound output available"; d_->shutdown(); return false; };
     d_->with = SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED));
     if (FAILED(XAudio2Create(&d_->x)) || FAILED(d_->x->CreateMasteringVoice(&d_->output, 2, 48000))
         || FAILED(d_->x->CreateSubmixVoice(&d_->level, 2, 48000, 0, 2))) return fail();
-    d_->level->SetVolume(0);
+    if (FAILED(d_->level->SetVolume(0))) return fail();
+    d_->appliedMaster = 0;
     XAUDIO2_SEND_DESCRIPTOR toLevel{0, d_->level};
     const XAUDIO2_VOICE_SENDS sends{1, &toLevel};
     if (FAILED(d_->x->CreateSubmixVoice(&d_->blend, 2, 48000, 0, 1, &sends))) return fail();
@@ -97,8 +107,9 @@ bool Sound::init(std::string& error, AudioOutput output) {
     const XAUDIO2_VOICE_SENDS blendSends{1, &toBlend};
     for (auto*& bus : d_->buses) {
         if (FAILED(d_->x->CreateSubmixVoice(&bus, 2, 48000, 0, 0, &blendSends))) return fail();
-        bus->SetVolume(0);
+        if (FAILED(bus->SetVolume(0))) return fail();
     }
+    d_->appliedBuses.fill(0);
     // Limiter: the sum of the shot's layers goes past the maximum, and without it the sound crackles. The volume comes after it,
     // so the timbre does not change.
     Microsoft::WRL::ComPtr<IUnknown> lim, med;
@@ -329,9 +340,9 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
 
 void Sound::setMix(const AudioMix& mix) {
     if (!d_->output) return;
-    d_->level->SetVolume(outputGain(mix.master, d_->kind));
+    Data::setGain(d_->level, outputGain(mix.master, d_->kind), d_->appliedMaster);
     for (size_t i = 0; i < d_->buses.size(); ++i)
-        d_->buses[i]->SetVolume(categoryGain(mix, static_cast<AudioBus>(i)));
+        Data::setGain(d_->buses[i], categoryGain(mix, static_cast<AudioBus>(i)), d_->appliedBuses[i]);
 }
 
 void Sound::update(const AudioMix& mix) {

@@ -14,7 +14,7 @@ namespace hud {
     inline constexpr ImU32 kBlue = IM_COL32(110, 200, 255, 255);
 
     enum class Font { Text, Number };  // light for names and phrases, heavy for numbers
-    void loadFonts();  // once, after the main font of ImGui
+    void loadFonts();  // once per ImGui context: startup face, fallback symbols and heavy numbers
     void mergeSymbols(float size);  // gives the last font the letters and symbols it lacks
 
     // Everything goes to the background list, over the world and under the windows, unless another list is given.
