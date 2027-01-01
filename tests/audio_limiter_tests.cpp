@@ -6,7 +6,10 @@
 #include <cstdio>
 #include <windows.h>
 #include <mmreg.h>
+#include <ks.h>
+#include <ksmedia.h>
 #include <wrl/client.h>
+#include <xaudio2.h>
 #include <xapo.h>
 #include <xapofx.h>
 
@@ -24,8 +27,18 @@ static Reading probe(UINT32 loudness, float amplitude) {
     ComPtr<IXAPO> effect;
     if (FAILED(obj.As(&effect))) return r;
     constexpr UINT32 frames = 480;
-    const WAVEFORMATEX format{WAVE_FORMAT_IEEE_FLOAT, 2, 48000, 48000 * 8, 8, 32, 0};
-    const XAPO_LOCKFORPROCESS_PARAMETERS lock{&format, frames};
+    WAVEFORMATEXTENSIBLE format{};
+    format.Format = {WAVE_FORMAT_EXTENSIBLE, 2, 48000, 48000 * 8, 8, 32,
+        sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX)};
+    format.Samples.wValidBitsPerSample = 32;
+    format.dwChannelMask = SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT;
+    format.SubFormat = GUID{STATIC_KSDATAFORMAT_SUBTYPE_IEEE_FLOAT};
+    if (FAILED(effect->IsInputFormatSupported(&format.Format, &format.Format, nullptr))
+        || FAILED(effect->IsOutputFormatSupported(&format.Format, &format.Format, nullptr))) {
+        std::puts("Mastering XAPO does not support stereo float32");
+        return r;
+    }
+    const XAPO_LOCKFORPROCESS_PARAMETERS lock{&format.Format, frames};
     if (FAILED(hr = effect->LockForProcess(1, &lock, 1, &lock))) {
         std::printf("Mastering XAPO rejected stereo float format: %08lx\n", static_cast<unsigned long>(hr));
         return r;
@@ -63,6 +76,10 @@ static Reading probe(UINT32 loudness, float amplitude) {
 int main() {
     if (FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) return 77;
     struct Done { ~Done() { CoUninitialize(); } } done;
+    // Match the native runtime's initialization order: the XAudio engine
+    // owns the DSP runtime/heap. It does not need a mastering endpoint here.
+    ComPtr<IXAudio2> engine;
+    if (FAILED(XAudio2Create(&engine))) { std::puts("XAudio2 engine unavailable"); return 77; }
     bool ok = true;
     for (UINT32 loudness : {FXMASTERINGLIMITER_MIN_LOUDNESS, FXMASTERINGLIMITER_DEFAULT_LOUDNESS}) {
         for (float amplitude : {.05f, .20f, .50f, 1.f, 2.f}) {

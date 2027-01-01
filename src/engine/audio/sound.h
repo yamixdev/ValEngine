@@ -130,8 +130,8 @@ public:
     int sounding() const;
     float peak() const;  // highest level of the last mixed block, after the limiter
 private:
-    void voice(SoundVoice& v, float gain, float side, const SoundEvent* owner = nullptr, float lag = 0, bool repeats = false,
-        AudioBus bus = AudioBus::Effects, const Muffle& muffle = {}, float initialDistance = 1);
+    bool voice(SoundVoice& v, float gain, float side, const SoundEvent* owner = nullptr, float lag = 0, bool repeats = false,
+        AudioBus bus = AudioBus::Effects, const Muffle& muffle = {}, float initialDistance = 1, bool crossFadeIn = false);
     struct Data;
     std::unique_ptr<Data> d_;
 };

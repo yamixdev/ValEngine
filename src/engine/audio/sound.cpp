@@ -142,9 +142,7 @@ void Sound::play(SoundEvent& e, float lag, bool repeats, float gain, AudioBus bu
     gain *= trimOf(e, bus, profile, repeats, false, lag);  // same gain for every layer and every recovery lap
     for (SoundVoice& v : e.voices) {
         const bool r = repeats && v.recovery > 0;
-        const size_t before = d_->voices.size();
-        voice(v, gain, 0, &e, lag, r, bus);
-        if (d_->voices.size() > before) d_->voices.back().part = int(&v - e.voices.data());
+        if (voice(v, gain, 0, &e, lag, r, bus)) d_->voices.back().part = int(&v - e.voices.data());
         if (r && v.times != 1 && !v.seamlessLoop())
             d_->laps.push_back({&v, &e, gain, now() + v.lag + lag + v.recovery, v.times > 0 ? v.times - 1 : -1, bus});
     }
@@ -240,10 +238,8 @@ void Sound::playFollowed(SoundEvent& e, const std::vector<std::vector<float>>& c
     int which) {
     const float trim = trimOf(e, AudioBus::Effects, AudioProfile::Standard, false, true, -from);
     for (size_t i = 0; i < e.voices.size() && i < cs.size(); i++) {
-        const size_t before = d_->voices.size();
         // Set the attenuation before Start(), not in the next processing pass.
-        voice(e.voices[i], trim, side, &e, -from, e.voices[i].seamlessLoop(), AudioBus::Effects, {}, volumeAt(cs[i], dist));
-        if (d_->voices.size() == before) continue;
+        if (!voice(e.voices[i], trim, side, &e, -from, e.voices[i].seamlessLoop(), AudioBus::Effects, {}, volumeAt(cs[i], dist))) continue;
         d_->voices.back().layer = d_->voices.back().part = int(i);
         d_->voices.back().which = which;
     }
@@ -268,30 +264,25 @@ void Sound::playDistant(SoundEvent& e, const std::vector<std::vector<float>>& cs
     }
 }
 
-void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner, float lag, bool repeats, AudioBus bus,
-    const Muffle& muffle, float initialDistance) {
-    if (!d_->output) return;
-    if (d_->voices.size() >= 160) {
-        // the oldest leaves, as it is already near its end
-        d_->voices.front().v->DestroyVoice();
-        d_->voices.erase(d_->voices.begin());
-    }
+bool Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner, float lag, bool repeats, AudioBus bus,
+    const Muffle& muffle, float initialDistance, bool crossFadeIn) {
+    if (!d_->output) return false;
     XAUDIO2_SEND_DESCRIPTOR sd{0, d_->bus(bus)};
     const XAUDIO2_VOICE_SENDS destination{1, &sd};
-    if (v.variations.empty()) return;
+    if (v.variations.empty()) return false;
     const int n = int(v.variations.size());
     int i = int(d_->rnd() % unsigned(n));
     if (n > 1 && i == v.last) i = (i + 1) % n;
     if (v.quieter < v.louder) gain *= std::pow(10.f, std::uniform_real_distribution<float>(v.quieter, v.louder)(d_->rnd) / 20);
     v.last = i;
     const Variation& s = v.variations[size_t(i)];
-    if (s.pcm.empty()) return;
+    if (s.pcm.empty()) return false;
     WAVEFORMATEX f{WAVE_FORMAT_PCM, WORD(s.channels), DWORD(s.rate), DWORD(s.rate * s.channels * 2), WORD(s.channels * 2), 16, 0};
     // what is already gone of it
     const UINT32 gone = UINT32(std::max(0.f, -(v.lag + lag)) * float(s.rate));
-    if (size_t(gone) * size_t(s.channels) >= s.pcm.size()) return;
+    if (size_t(gone) * size_t(s.channels) >= s.pcm.size()) return false;
     IXAudio2SourceVoice* o = nullptr;
-    if (FAILED(d_->x->CreateSourceVoice(&o, &f, 0, 2, nullptr, &destination))) return;
+    if (FAILED(d_->x->CreateSourceVoice(&o, &f, 0, 2, nullptr, &destination))) return false;
     // The game's delay enters as silence before the sound, exact to the sample.
     static const std::vector<short> silence(48000 * 2, short(0));
     const UINT32 block = UINT32(s.channels * 2);
@@ -314,8 +305,8 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
     b.PlayBegin = gone;
     const bool around = repeats && v.seamlessLoop();
     if (around) b.LoopCount = XAUDIO2_LOOP_INFINITE;
-    o->SubmitSourceBuffer(&b);
-    o->SetVolume(v.enters > 0 ? 0 : v.gain * gain * initialDistance);
+    if (FAILED(o->SubmitSourceBuffer(&b))) { o->DestroyVoice(); return false; }
+    o->SetVolume(v.enters > 0 || crossFadeIn ? 0 : v.gain * gain * initialDistance);
     if (side != 0) place(o, d_->bus(bus), s.channels, side);
     float ratio = 1;
     if (v.centMax != v.centMin || v.centMin != 0) {
@@ -323,7 +314,13 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
             std::max(v.centMin, v.centMax) + 1e-3f)(d_->rnd) / 1200);
         o->SetFrequencyRatio(ratio);
     }
-    o->Start();
+    if (d_->voices.size() >= 160) {
+        // Evict only after preparing a new source. Return explicit success
+        // because the list size stays the same when replacing one.
+        d_->voices.front().v->DestroyVoice();
+        d_->voices.erase(d_->voices.begin());
+    }
+    if (FAILED(o->Start())) { o->DestroyVoice(); return false; }
     Data::Voice fresh{o, owner};
     fresh.ratio = ratio;
     fresh.born = now() + std::max(0.f, v.lag + lag);
@@ -341,6 +338,7 @@ void Sound::voice(SoundVoice& v, float gain, float side, const SoundEvent* owner
     }
     fresh.own = std::move(own);
     d_->voices.push_back(std::move(fresh));
+    return true;
 }
 
 void Sound::setMix(const AudioMix& mix) {
@@ -361,11 +359,11 @@ void Sound::update(const AudioMix& mix) {
             i++;
             continue;
         }
-        const size_t n = d_->voices.size();
-        voice(*r.v, r.gain, 0, r.owner, -r.v->lag, true, r.bus);
-        if (d_->voices.size() > n && r.v->crosses > 0) {
-            d_->voices.back().enters = t;
-            d_->voices.back().v->SetVolume(0);
+        if (voice(*r.v, r.gain, 0, r.owner, -r.v->lag, true, r.bus, {}, 1, r.v->crosses > 0)) {
+            d_->voices.back().part = int(r.v - r.owner->voices.data());
+            if (r.v->crosses > 0) {
+                d_->voices.back().enters = t;
+            }
         }
         r.when = std::max(r.when + r.v->recovery, t);
         if (r.missing > 0 && --r.missing == 0) d_->laps.erase(d_->laps.begin() + ptrdiff_t(i));

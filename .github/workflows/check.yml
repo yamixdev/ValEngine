@@ -30,8 +30,20 @@ jobs:
       - name: Test
         shell: powershell
         run: powershell -File tools/dev.ps1 test
-      - name: Measure mastering limiter on synthetic audio
-        run: ctest --test-dir build -C Release -V -R '^audio_limiter$'
       - name: Extractor
         shell: powershell
         run: powershell -File tools/dev.ps1 setup
+  native-audio:
+    # The system XAudio2 DSP is a native Windows DLL, not part of our ASan
+    # build. Probe it separately; this job still fails if the probe fails.
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure mastering limiter on synthetic audio
+        shell: cmd
+        run: |
+          for /f "usebackq tokens=*" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VS=%%i"
+          call "%VS%\Common7\Tools\VsDevCmd.bat" -arch=amd64 -host_arch=amd64 || exit /b 1
+          cl /nologo /std:c++20 /EHsc /O2 /DNOMINMAX /DWIN32_LEAN_AND_MEAN tests\audio_limiter_tests.cpp /Fe:audio_limiter_tests.exe /link xaudio2.lib ole32.lib || exit /b 1
+          audio_limiter_tests.exe
