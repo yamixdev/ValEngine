@@ -113,8 +113,9 @@ int main() {
 
     // the draw
     std::map<size_t, int> times, seen;
+    const auto planWays = waysFor(p, m, {});
     for (unsigned seed = 1; seed <= 200; seed++) {
-        AttackDrill d(p, m);
+        AttackDrill d(p, m, planWays);
         d.reset(seed);
         times[d.drawn().size()]++;
         for (size_t i : d.drawn()) seen[i]++;
@@ -147,8 +148,9 @@ int main() {
         crowd.few = crowd.many = 50;
         int fewest = 99, fullest = 0;
         std::map<size_t, int> came;
+        const auto crowdWays = waysFor(crowd, m, {});
         for (unsigned seed = 1; seed <= 500; seed++) {
-            AttackDrill d(crowd, m);
+            AttackDrill d(crowd, m, crowdWays);
             d.reset(seed);
             int each[3]{};
             for (size_t i : d.drawn()) each[i / 10]++, came[i]++;
