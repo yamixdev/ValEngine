@@ -17,6 +17,7 @@ inline SkinPictureLayout skinPictureLayout(int format, int w, int h) {
     case 1: case 4: input = blocks * 8; break;
     case 3: case 5: case 6: case 7: input = blocks * 16; break;
     case 61: input = points; break;
+    case 56: input = points * 2; break; // legacy one-face R16_UNORM assets; not emitted by current writer
     case 87: input = points * 4; break;
     case 10: input = points * 8; break;
     default: return {};

@@ -102,8 +102,10 @@ void layoutTest() {
     check(skinPictureLayout(4, 5, 6).input == 32, "BC4 partial blocks");
     for (int bc : {5, 6, 7}) check(skinPictureLayout(bc, 5, 6).input == 64, "BC5/6/7 partial blocks");
     check(skinPictureLayout(61, 5, 6).input == 30, "R8 bytes");
+    const auto legacyR16 = skinPictureLayout(56, 16, 16);
+    check(legacyR16.input == 512 && legacyR16.resident == 512, "legacy R16 one-face icon retains exact layout");
     check(skinPictureLayout(10, 5, 6).input == 240, "RGBA16F bytes");
-    for (int bad : {0, 2, 8, 56, 110, -1}) check(!skinPictureLayout(bad, 16, 16).input, "unsupported formats cannot reach createTextures");
+    for (int bad : {0, 2, 8, 110, -1}) check(!skinPictureLayout(bad, 16, 16).input, "unsupported formats cannot reach createTextures");
     check(!skinPictureLayout(1, 8193, 2).input && !skinPictureLayout(3, -1, 32).input, "invalid dimensions rejected");
 }
 
