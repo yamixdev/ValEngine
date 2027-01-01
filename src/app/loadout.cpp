@@ -151,7 +151,7 @@ void App::startWeapons() {
     else use(wantedWeapon, std::string(skinInUse[wantedWeapon]));
     if (!request.reading && weapon.receive(sound, weaponError, true) != 1) {
         if (test.on) weaponNotice = "ERROR " + weaponError;
-        message(weaponError, "Weapon not loaded", MB_ICONWARNING);
+        loadingWarnings.emplace_back(weaponError, "Weapon not loaded");
     }
     if (test.on && !test.request.empty() && test.weapon != kKnife)
         for (const Skin& k : skinsOf(wantedWeapon))
@@ -202,8 +202,7 @@ void App::startHands() {
         return;
     }
     useHands(agentInUse);
-    handsLoad.wait();
-    pollHands();
+    handsLoad.wait();  // the window thread will receive the hands and publish any HUD changes
 }
 
 const char* App::agentName() const {

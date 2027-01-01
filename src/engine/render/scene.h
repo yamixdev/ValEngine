@@ -8,7 +8,8 @@
 
 class Scene {
 public:
-    bool init(Renderer& v, const MapCpu& m, std::string& error);
+    // Device-only initialization on a loader thread. Consumes materials and section lists from m.
+    bool init(ID3D11Device* d, MapCpu& m, std::string& error);
     void draw(Renderer& v, const Camera& cam, const Light& light);
     ID3D11ShaderResourceView* reflection() const { return srvR_.Get(); }
     static float study();  // VAL_VIEW; 1 to 9 show raw data, without the tone curve

@@ -1,4 +1,4 @@
-#include "engine/core/file_reader.h"
+#include "engine/assets/map_collision.h"
 #include "engine/render/model.h"
 #include <algorithm>
 #include <array>
@@ -131,14 +131,7 @@ bool loadMap(const std::wstring& file, MapCpu& m, std::string& error) try {
         for (int k : a.materials)
             if (k < 0 || k >= int(m.materials.size())) throw std::runtime_error("bad part material");
     }
-    for (int only = 0; only < 3; only++) {
-        std::vector<std::array<Vec3, 3>> ts(l.count(37));
-        if (!ts.empty()) l.copy(ts.data(), ts.size() * 36);
-        std::vector<unsigned char> ps(ts.size());
-        if (!ps.empty()) l.copy(ps.data(), ps.size());
-        m.collision.expect(ts.size());
-        for (size_t i = 0; i < ts.size(); i++) m.collision.add(ts[i][0], ts[i][1], ts[i][2], only, ps[i]);
-    }
+    for (int only = 0; only < 3; only++) readCollisionGroup(l, m.collision, only);
     m.fallZones.resize(l.count(24));
     for (auto& q : m.fallZones) {
         q.min = l.one<Vec3>();

@@ -65,9 +65,33 @@ int App::run(HINSTANCE instance) {
     }
     if (!gameHud.art.ready() && isCurrent(hudFile, HudArt::kVersion)) loadHud();
     hasSound = sound.init(soundError);
+    // Publish the loading screen's metadata and clear color before either worker starts.
+    prepareLoadingPicture();
+    const Vec3 sky = level.skyColor.value_or(Vec3{.45f, .6f, .78f});
+    renderer.sky[0] = sky.x;
+    renderer.sky[1] = sky.y;
+    renderer.sky[2] = sky.z;
     bool isOpen = false;
-    whileLoading({[&] { isOpen = loadLevel(); }, [&] { startGear(); }});
-    if (!isOpen || !startRhythm()) return 1;
+    std::string mapError;
+    whileLoading({[&] { isOpen = loadLevel(mapError); }, [&] { startGear(); }});
+    // Both jobs have been joined; only this thread owns the immediate context.
+    if (ui.quit) {
+        close();
+        return 0;
+    }
+    if (!mapError.empty()) message(mapError, "Map not loaded", MB_ICONERROR);
+    for (const auto& [error, title] : loadingWarnings) message(error, title.c_str(), MB_ICONWARNING);
+    if (!isOpen) {
+        close();
+        return 1;
+    }
+    // Hands were read in the background. Receiving them can publish HUD data, so do it here.
+    if (handsLoad.valid()) pollHands();
+    if (!startRhythm()) {
+        close();
+        return 1;
+    }
+    placeParts();
     mode = makeGameMode(level);
     kit.say = [this](MenuKit::Cue cue) { say(cue); };
     pictures.init(renderer.dev(), dataFolder / L"icons");
@@ -139,11 +163,7 @@ bool App::openWindow(HINSTANCE instance) {
 }
 
 // Not in the thread of the window: nothing here can draw or use the interface.
-bool App::loadLevel() {
-    const Vec3 sky = level.skyColor.value_or(Vec3{.45f, .6f, .78f});
-    renderer.sky[0] = sky.x;
-    renderer.sky[1] = sky.y;
-    renderer.sky[2] = sky.z;
+bool App::loadLevel(std::string& mapError) {
     if (level.sign) {
         std::string e;
         if (!sign.init(renderer.dev(), level.sign->text, level.sign->center, level.sign->width, level.sign->relief, e) && test.on)
@@ -153,22 +173,24 @@ bool App::loadLevel() {
         std::ofstream(test.folder / L"glass.txt") << e;
     if (level.isBackdrop) openBackdrop();
     else if (!level.file.empty()) {
-        std::string error;
-        const bool isRead = loadLevelFile(level, error);
-        loadingDone = loadingDone + .4f;
-        if (!isRead || !scene.init(renderer, level.map, error)) {
-            level.hasMap = false;
-            if (test.on) std::ofstream(test.folder / L"measurement.txt") << "ERROR " << error << '\n';
-            message(error, "Map not loaded", MB_ICONERROR);
-            if (test.on) return false;
+        const Vec3 fallbackSun = level.map.sun;
+        const bool isRead = loadLevelFile(level, mapError);
+        loadingDone.fetch_add(.4f, std::memory_order_relaxed);
+        if (!isRead || !scene.init(renderer.dev(), level.map, mapError)) {
+            discardFailedMap(fallbackSun);
+            if (test.on) {
+                std::ofstream(test.folder / L"measurement.txt") << "ERROR " << mapError << '\n';
+                return false;
+            }
         }
+        // The device and puddle collision already own everything they need. Release draw data
+        // before taking the (independent) navigation snapshot, so their peaks do not overlap.
+        dropDrawnMap();
         if (level.hasMap) {
             startFromMap(level);
             findWays();
             parts.init(level.map);
-            placeParts();
         }
-        dropDrawnMap();
     }
     if (test.hasPosition) {
         level.start.pos = test.position;
@@ -182,10 +204,10 @@ void App::startGear() {
     startWeapons();
     startKnife();
     startHands();
-    loadingDone = loadingDone + .15f;
+    loadingDone.fetch_add(.15f, std::memory_order_relaxed);
     if (hasWeapons && isCurrent(impactsFile, "TRIA")) impactsRead = impacts.init(renderer, impactsFile.wstring(), impactsError);
     if (!level.isMenu) readBots();
-    loadingDone = loadingDone + .2f;
+    loadingDone.fetch_add(.2f, std::memory_order_relaxed);
 }
 
 // The songs use the interface, which belongs to the thread of the window.
@@ -203,25 +225,38 @@ bool App::startRhythm() {
 
 // Walking the whole map takes a moment: it goes on behind, over a copy, since the pieces of the map move meanwhile.
 void App::findWays() {
-    ways = std::async(std::launch::async, [world = level.world(), start = level.start.pos]() -> std::shared_ptr<const Ways> {
+    ways = std::async(std::launch::async, [world = level.world(), start = level.start.pos]() mutable -> std::shared_ptr<const Ways> {
+        // A shared_future may keep its callable alive after the result is ready. Move the collision
+        // snapshot into this invocation so its large vectors are freed when navigation is built.
+        World snapshot = std::move(world);
         auto r = std::make_shared<Ways>();
-        r->find(world, {start});
+        r->find(snapshot, {start});
         return r;
     }).share();
 }
 
 // What the scene already has does not stay in memory twice.
 void App::dropDrawnMap() {
-    level.map.textures.clear();
-    level.map.meshes.clear();
-    level.map.pieces.clear();
+    level.map.dropDrawData();
+}
+
+// Do not retain partial collision, fall zones, device objects or meshes from a failed attempt.
+// This also gives a later backdrop retry a fresh scene. No map part or nav task refers to a failed map.
+void App::discardFailedMap(Vec3 fallbackSun) {
+    level.hasMap = false;
+    level.map = MapCpu{};
+    level.map.sun = fallbackSun;
+    level.air = AirLight{};
+    level.puddles = World{};
+    scene = Scene{};
 }
 
 // The place works without its sky, which is read from the game in the background the first time.
 void App::openBackdrop() {
+    const Vec3 fallbackSun = level.map.sun;
     std::string error;
-    if (!loadLevelFile(level, error) || !scene.init(renderer, level.map, error)) {
-        level.hasMap = false;
+    if (!loadLevelFile(level, error) || !scene.init(renderer.dev(), level.map, error)) {
+        discardFailedMap(fallbackSun);
         if (!skyRead) readingSky = skyReader.init({"sky", textOf(level.file)});
     }
     dropDrawnMap();

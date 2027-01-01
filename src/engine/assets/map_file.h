@@ -2,6 +2,7 @@
 #pragma once
 #include "engine/audio/sound.h"
 #include "engine/physics/collision.h"
+#include <span>
 #include <string>
 #include <vector>
 
@@ -88,6 +89,24 @@ struct MapCpu {
     std::vector<Box> fallZones;
     std::vector<PartCpu> parts;
     std::vector<PartSound> partSounds;
+
+    // Scene creation consumes these colors directly; an empty map still has a white fallback buffer.
+    std::span<const uint32_t> drawColors() const {
+        static constexpr uint32_t white = ~0u;
+        if (colors.empty()) return {&white, 1};
+        return colors;
+    }
+
+    // Only call after CPU puddle construction and all device creation have finished (even on failure).
+    // Collision, spawns, moving-part state, sounds and lighting are still needed by gameplay.
+    void dropDrawData() {
+        decltype(textures){}.swap(textures);
+        decltype(materials){}.swap(materials);
+        decltype(meshes){}.swap(meshes);
+        decltype(colors){}.swap(colors);
+        decltype(pieces){}.swap(pieces);
+        decltype(reflection){}.swap(reflection);
+    }
 };
 
 bool loadMap(const std::wstring& file, MapCpu& m, std::string& error);

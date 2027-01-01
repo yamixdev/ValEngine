@@ -56,16 +56,20 @@ public:
 private:
     // app.cpp
     bool openWindow(HINSTANCE instance);
-    bool loadLevel();
+    bool loadLevel(std::string& mapError);
     void startGear();
     bool startRhythm();
     void findWays();
     void openBackdrop();
     void dropDrawnMap();
+    void discardFailedMap(Vec3 fallbackSun);
     void startClock();
     void whileLoading(const std::vector<std::function<void()>>& jobs);
     void drawLoading(float gap);  // gap: seconds since the one before
+    void prepareLoadingPicture();
     void loadingPicture(float done, float alpha);
+    std::string loadingMap, loadingTitle, loadingSubtitle;  // populated before workers, also used during fade-out
+    std::vector<std::pair<std::string, std::string>> loadingWarnings;  // gear worker writes, window thread reads after join
     void leaveLoading();
     std::atomic<float> loadingDone = 0;  // from 0 to 1, as each thing gets ready
     float loadingShown = 0, loadingLeft = 0;  // the bar, and how much of the picture is still over the place

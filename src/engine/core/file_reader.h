@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstring>
 #include <stdexcept>
+#include <span>
 
 struct FileReader {
     Bytes b;
@@ -14,6 +15,14 @@ struct FileReader {
         if (n > b.size() - p) throw std::runtime_error("truncated file");
         std::memcpy(d, b.data() + p, n);
         p += n;
+    }
+
+    // A checked view into the original file buffer. The reader must outlive the view and keep b unchanged.
+    std::span<const char> take(size_t n) {
+        if (n > b.size() - p) throw std::runtime_error("truncated file");
+        auto view = std::span<const char>(b).subspan(p, n);
+        p += n;
+        return view;
     }
 
     template <class T> T one() {

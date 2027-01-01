@@ -13,6 +13,7 @@
 #include <tuple>
 #include <atomic>
 #include <thread>
+#include <utility>
 
 static constexpr UINT kShadow = 8192;
 struct Frame { float vp[16], vpS[16], eye[4], sun[4], sunColor[4], light[4], indirect[4], fog[12]; };
@@ -23,8 +24,7 @@ struct Mat {
     float x[20];
 };
 
-bool Scene::init(Renderer& v, const MapCpu& m, std::string& error) {
-    ID3D11Device* d = v.dev();
+bool Scene::init(ID3D11Device* d, MapCpu& m, std::string& error) {
     P<ID3DBlob> b[8], e;
     const char* fn[] = {"vs", "ps", "vsS", "psS", "vsC", "psC", "vsE", "psE"};
     for (int i = 0; i < 8; i++)
@@ -148,12 +148,12 @@ bool Scene::init(Renderer& v, const MapCpu& m, std::string& error) {
         c(d->CreateTexture2D(&q, s.data(), &x), "reflection");
         if (ok) c(d->CreateShaderResourceView(x.Get(), nullptr, &srvR_), "reflection");
     }
-    for (const auto& a : m.meshes) {
+    for (auto& a : m.meshes) {
         Mesh g;
-        g.s = a.s;
+        g.s = std::move(a.s);
         if (a.v.empty() || a.i.empty()) {
             g.s.clear();
-            meshes_.push_back(g);
+            meshes_.push_back(std::move(g));
             continue;
         }
         Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
@@ -169,9 +169,9 @@ bool Scene::init(Renderer& v, const MapCpu& m, std::string& error) {
         const D3D11_SUBRESOURCE_DATA vd{a.v.data(), 0, 0}, id{a.i.data(), 0, 0};
         c(d->CreateBuffer(&vb, &vd, &g.v), "mesh");
         c(d->CreateBuffer(&ib, &id, &g.i), "mesh");
-        meshes_.push_back(g);
+        meshes_.push_back(std::move(g));
     }
-    mat_ = m.materials;
+    mat_ = std::move(m.materials);
     sun_ = m.sun;
     sunColor_ = m.sunColor;
     indirect_ = m.indirectLight;
@@ -240,7 +240,7 @@ bool Scene::init(Renderer& v, const MapCpu& m, std::string& error) {
     for (auto& [ch, ps] : gr) {
         const auto [mt, ma, se, lu, only] = ch;
         (mat_[mt].mode == 5 ? effects_ : mat_[mt].mode == 4 ? sky_ : mat_[mt].mode == 3 ? transp_ : opaque_)
-            .push_back({ma, se, mt, lu, only, ps});
+            .push_back({ma, se, mt, lu, only, std::move(ps)});
     }
     // Use the very same groups as the shadow pass, including alpha-tested geometry.
     for (const Group& g : opaque_)
@@ -263,8 +263,7 @@ bool Scene::init(Renderer& v, const MapCpu& m, std::string& error) {
         if (ok) c(d->CreateShaderResourceView(place_.Get(), nullptr, &srvP_), "pieces");
     }
     {
-        std::vector<uint32_t> co = m.colors;
-        if (co.empty()) co.push_back(~0u);
+        const auto co = m.drawColors();
         const CD3D11_BUFFER_DESC q(UINT(co.size() * 4), D3D11_BIND_SHADER_RESOURCE, D3D11_USAGE_IMMUTABLE);
         const D3D11_SUBRESOURCE_DATA s{co.data(), 0, 0};
         P<ID3D11Buffer> o;

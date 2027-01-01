@@ -13,7 +13,7 @@ void App::readBots() {
         botsError = "no file";
         return;
     }
-    if (!botRenderer.init(renderer, file, botSkeleton, botsError)) message(botsError, "Bots not loaded", MB_ICONWARNING);
+    if (!botRenderer.init(renderer, file, botSkeleton, botsError)) loadingWarnings.emplace_back(botsError, "Bots not loaded");
 }
 
 void App::startBots() {
