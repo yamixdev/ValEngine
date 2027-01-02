@@ -1,14 +1,12 @@
 #pragma once
 #include <string_view>
 
+// Keep concrete languages in menu order. System is a saved preference, never an active catalog.
+enum class Language { English, Chinese, Portuguese, Spanish, French, Russian, System, Count };
+
 namespace loc {
-enum class Preference { System, English, Russian };
-constexpr Preference parse(std::string_view value) {
-    return value == "ru" ? Preference::Russian : value == "en" ? Preference::English : Preference::System;
-}
-constexpr const char* code(Preference value) {
-    return value == Preference::Russian ? "ru" : value == Preference::English ? "en" : "system";
-}
+using Preference = Language;
+Preference parse(std::string_view value);   // unsupported settings return to the system preference
 constexpr bool useRussian(Preference value, bool systemRussian) {
     return value == Preference::Russian || (value == Preference::System && systemRussian);
 }

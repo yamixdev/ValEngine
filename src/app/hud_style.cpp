@@ -5,14 +5,15 @@
 #include <cstdio>
 #include <filesystem>
 #include <mutex>
+#include <fstream>
 #include <windows.h>
 
 namespace {
-    ImFont* numbers = nullptr;
+    ImFont *numbers = nullptr, *code = nullptr;
 
-    enum SystemFace { Segoe, Symbols, Japanese, Impact, Bahnschrift, SegoeBold, SegoeLight, SegoeMedium, kSystemFaces };
+    enum SystemFace { Segoe, Symbols, Japanese, Impact, Bahnschrift, SegoeBold, SegoeLight, SegoeMedium, Consolas, kSystemFaces };
     constexpr const char* kFiles[]{"segoeui.ttf", "seguisym.ttf", "YuGothM.ttc", "impact.ttf",
-        "bahnschrift.ttf", "segoeuib.ttf", "segoeuil.ttf", "seguisb.ttf"};
+        "bahnschrift.ttf", "segoeuib.ttf", "segoeuil.ttf", "seguisb.ttf", "consola.ttf"};
 
     const Bytes& systemFont(SystemFace face) {
         // The same immutable font source is shared by every merged face and
@@ -81,6 +82,29 @@ namespace {
         add(Segoe, style == Style::Title ? 1.33f : 1.29f);
     }
 
+    // Chinese faces share the font bytes. Load them only on the first opt-in.
+    std::vector<char> readFont(std::initializer_list<const char*> names) {
+        wchar_t windows[MAX_PATH];
+        const UINT n = GetWindowsDirectoryW(windows, MAX_PATH);
+        if (!n || n >= MAX_PATH) return {};
+        for (const char* file : names) {
+            std::ifstream in(std::filesystem::path(windows) / "Fonts" / file, std::ios::binary | std::ios::ate);
+            if (!in || in.tellg() <= 0) continue;
+            std::vector<char> bytes(static_cast<size_t>(in.tellg()));
+            if (in.seekg(0).read(bytes.data(), std::streamsize(bytes.size()))) return bytes;
+        }
+        return {};
+    }
+
+    std::vector<char>& chineseFont(bool bold = false) {
+        if (bold) {
+            static auto heavy = readFont({"msyhbd.ttc"});
+            if (!heavy.empty()) return heavy;
+        }
+        static auto regular = readFont({"msyh.ttc", "simsun.ttc", "simhei.ttf"});
+        return regular;
+    }
+
     ImFont* fontOf(hud::Font f) { return f == hud::Font::Number && numbers ? numbers : ImGui::GetFont(); }
     ImVec2 measure(ImFont* font, float size, const char* text) { return font->CalcTextSizeA(size, 1e5f, 0, text); }
 
@@ -89,6 +113,34 @@ namespace {
         list->AddText(font, size, {p.x + shadow, p.y + shadow}, IM_COL32(0, 0, 0, (color >> IM_COL32_A_SHIFT) * 3 / 4), text);
         list->AddText(font, size, p, color, text);
     }
+}
+
+bool hud::canDisplay(Language language) {
+    return language != Language::Chinese || !chineseFont().empty();
+}
+
+std::vector<std::string> hud::languageNames() {
+    std::vector<std::string> names;
+    for (int i = 0; i < int(Language::Count); i++) names.push_back(localeInfo(Language(i)).name);
+    // The others can offer Chinese without loading a Chinese font.
+    if (!inChinese()) names[size_t(Language::Chinese)] = "Simplified Chinese";
+    names[size_t(Language::System)] = tr("System");
+    return names;
+}
+
+void hud::mergeChinese(float size, bool bold, ImFont* input) {
+    if (!inChinese() && !input) return;
+    auto& data = chineseFont(bold);
+    if (data.empty()) return;
+    ImFontConfig merge;
+    merge.MergeMode = true;
+    merge.DstFont = input;
+    static constexpr ImWchar nonCjk[]{1, 0x2dff, 0x3100, 0x33ff, 0xa000, 0xf8ff, 0xfb00, 0xfeff, 0xfff0, IM_UNICODE_CODEPOINT_MAX, 0};
+    merge.GlyphExcludeRanges = nonCjk;
+    merge.FontDataOwnedByAtlas = false;
+    merge.ExtraSizeScale = 1.14f;
+    merge.OversampleH = merge.OversampleV = 2;
+    ImGui::GetIO().Fonts->AddFontFromMemoryTTF(data.data(), int(data.size()), size, &merge);
 }
 
 void hud::mergeSymbols(float size, FallbackStyle style) {
@@ -106,15 +158,25 @@ void hud::mergeSymbols(float size, FallbackStyle style) {
     }
     if (style != FallbackStyle::Default && !coversRussian(atlas->Fonts.back())) mergeStyledCyrillic(size, style);
     if (!segoeBase) addSystemFont(Segoe, size, true);
+    mergeChinese(size, style == FallbackStyle::Bold || style == FallbackStyle::Medium || style == FallbackStyle::Title);
     addSystemFont(Symbols, size, true);
     addSystemFont(Japanese, size, true);
 }
 
-void hud::loadFonts() {
-    if (ImGui::GetIO().Fonts->Fonts.empty()) mergeSymbols(16);  // startup face
-    numbers = addSystemFont(Impact, 32);
-    if (numbers) mergeSymbols(32);
+float hud::paragraph(ImDrawList* list, ImFont* font, float size, ImVec2 at, float wrap, const std::string& text, ImU32 color) {
+    list->AddText(font, size, at, color, text.c_str(), nullptr, wrap);
+    return font->CalcTextSizeA(size, 1e5f, wrap, text.c_str()).y;
 }
+
+void hud::loadFonts() {
+    if (ImGui::GetIO().Fonts->Fonts.empty()) { mergeSymbols(16); }  // startup face
+    numbers = addSystemFont(Impact, 32);
+    if (numbers) { mergeSymbols(32); }
+    code = addSystemFont(Consolas, 20);
+    if (code) mergeSymbols(20);
+}
+
+ImFont* hud::codeFont() { return code ? code : ImGui::GetFont(); }
 
 void hud::draw(Font f, ImVec2 c, float size, ImU32 color, const char* text, ImDrawList* list) {
     ImFont* font = fontOf(f);

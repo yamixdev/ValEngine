@@ -1,8 +1,10 @@
 // The settings: general, controls, video and audio. The crosshair has a file of its own.
 #include "app/app.h"
 #include "app/locale.h"
+#include "app/hud_style.h"
 #include "app/locale_diagnostic.h"
 #include "game/settings/valorant_config.h"
+#include "game/ui/language.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -11,7 +13,7 @@ void App::importValorantSettings() {
     ValorantImport imported;
     std::string error;
     if (!importLatestValorantConfig(settings, imported, error)) {
-        settingsNotice = error;
+        settingsNotice = tr(error);
         settingsNoticeAt = time;
         return;
     }
@@ -44,12 +46,10 @@ void App::generalPage() {
         importValorantSettings();
     kit.beginList("general", MenuKit::kTop);
     int language = static_cast<int>(settings.language);
-    if (kit.dropdown(loc::tr("Language"), language, {loc::russian() ? "Системный" : "System", "English", "русский"})) {
-        settings.language = static_cast<loc::Preference>(language);
-        loc::apply(settings.language);
-        if (!test.on && !saveSettings(settings, settingsFile))
-            message("Could not save the settings.", "ValEngine", MB_ICONWARNING);
-    }
+    if (kit.dropdown(tr("Language"), language, hud::languageNames()))
+        settings.language = Language(language);
+    if (!hud::canDisplay(settings.language))
+        kit.note(tr("Install the corresponding language fonts in Windows and restart ValEngine."));
     kit.section(loc::tr("ACCESSIBILITY"));
     kit.onOff(loc::tr("Show Enemy Highlight"), settings.outline);
     kit.inside(true);
@@ -87,8 +87,8 @@ void App::generalPage() {
 
 void App::keyRow(Action a) {
     auto& slots = settings.keys.t[size_t(a)];
-    const int box = kit.keys(a == ActLeft ? (loc::russian() ? "Влево" : "Left") : a == ActRight ? (loc::russian() ? "Вправо" : "Right") : loc::tr(kActionInfos[size_t(a)].name), loc::keyLabel(keyName(slots[0])), loc::keyLabel(keyName(slots[1])), ui.captureAction == a ? ui.captureSlot : -1);
-    if (box < 0 || ui.captureAction >= 0) return;
+    const int box = kit.keys(a == ActLeft && loc::russian() ? "Влево" : a == ActRight && loc::russian() ? "Вправо" : loc::tr(kActionInfos[size_t(a)].name), loc::keyLabel(keyName(slots[0])), loc::keyLabel(keyName(slots[1])), ui.captureAction == a ? ui.captureSlot : -1);
+    if (box < 0 || ui.captureAction >= 0 || ui.captureRest) return;
     if (box >= 2) slots[size_t(box - 2)] = 0;
     else {
         ui.captureAction = a;
@@ -125,7 +125,8 @@ void App::controlsPage() {
             kit.pair(loc::tr("Sniper Rifle Aim"), settings.toggleScope, loc::tr("Hold"), loc::tr("Toggle"));
             for (const Action a : {ActReload, ActInspect}) keyRow(a);
             kit.section(loc::russian() ? "ЭКИПИРОВКА" : "EQUIP");
-            for (const Action a : {ActPrimary, ActSecondary, ActMelee, ActLastWeapon}) keyRow(a);
+            for (const Action a : {ActPrimary, ActSecondary, ActMelee, ActLastWeapon, ActNextWeapon, ActPreviousWeapon}) keyRow(a);
+            kit.onOff(tr("Cycle to Next/Prev Weapon Wraps Inventory"), settings.cycleWraps, tr("After the knife comes the primary weapon again."));
             kit.pair(loc::tr("Auto-Equip Prioritizes"), settings.autoEquip, loc::tr("Most Recent"), loc::tr("Strongest"), loc::tr("Which weapon comes back after an ability or the spike."));
             break;
         default:
@@ -153,7 +154,7 @@ void App::resolutionRow() {
         names.push_back(std::to_string(k ? all[k].w : w) + " x " + std::to_string(k ? all[k].h : h) + " (" + all[k].name + ")");
         if (k && all[k].w == int(settings.resolutionWidth) && all[k].h == int(settings.resolutionHeight)) current = int(k);
     }
-    if (!kit.dropdown(loc::tr("Resolution"), current, names, loc::tr("Always stretched to the whole monitor."))) return;
+    if (!kit.dropdown(tr("Resolution"), current, names, tr("Always stretched to the whole monitor."))) return;
     settings.resolutionWidth = float(all[size_t(current)].w);
     settings.resolutionHeight = float(all[size_t(current)].h);
 }
@@ -161,59 +162,76 @@ void App::resolutionRow() {
 void App::videoPage() {
     const auto fps = [&](const char* name, float& v) {
         int n = int(v);
-        if (kit.slider(name, n, 0, 500, nullptr, loc::tr("Unlimited"))) v = n > 0 && n < 30 ? 30.f : float(n);
+        if (kit.slider(name, n, 0, 500, nullptr, tr("Unlimited"))) v = n > 0 && n < 30 ? 30.f : float(n);
     };
     kit.beginList("video", MenuKit::kTop);
-    kit.section(loc::tr("DISPLAY"));
+    kit.section(tr("DISPLAY"));
     resolutionRow();
     const bool changesShape = std::abs(renderer.screenWidth() * renderer.windowHeight() - renderer.windowWidth() * renderer.screenHeight())
         > .01f * renderer.windowWidth() * renderer.screenHeight();
     kit.inside(true);
     kit.enabled(changesShape);
-    kit.onOff(loc::tr("True Stretched Resolution"), settings.trueStretch, changesShape
-        ? loc::tr("On: the world and the bots are stretched too, and less is seen at the sides. Off: only the interface and the crosshair are.")
-        : loc::tr("Choose a resolution with another shape, such as 4:3, to use it."));
+    kit.onOff(tr("True Stretched Resolution"), settings.trueStretch, changesShape
+        ? tr("On: the world and the bots are stretched too, and less is seen at the sides. Off: only the interface and the crosshair are.")
+        : tr("Choose a resolution with another shape, such as 4:3, to use it."));
     kit.enabled(true);
     kit.inside(false);
     int scale = int(settings.renderScale);
-    if (kit.slider(loc::tr("Render Scale"), scale, 50, 200, loc::tr("Of the world only. Below 100: more FPS and less detail. Above it: smoother edges and fewer FPS."), nullptr, "%"))
+    if (kit.slider(tr("Render Scale"), scale, 50, 200, tr("Of the world only. Below 100: more FPS and less detail. Above it: smoother edges and fewer FPS."), nullptr, "%"))
         settings.renderScale = float(scale);
-    kit.onOff(loc::tr("VSync"), settings.vsync, loc::tr("Synchronize frames with the monitor to avoid tearing. Lower game and menu FPS limits still apply."));
-    kit.section(loc::tr("LIMIT FPS"));
-    fps(loc::tr("Max FPS in Game"), settings.gameFps);
-    fps(loc::tr("Max FPS in Menus"), settings.menuFps);
-    kit.section(loc::tr("STATS"));
-    kit.onOff(loc::tr("Show FPS and Speed"), settings.showInfo);
+    kit.onOff(tr("VSync"), settings.vsync, tr("Synchronize frames with the monitor to avoid tearing. Lower game and menu FPS limits still apply."));
+    kit.section(tr("LIMIT FPS"));
+    fps(tr("Max FPS in Game"), settings.gameFps);
+    fps(tr("Max FPS in Menus"), settings.menuFps);
+    kit.section(tr("STATS"));
+    kit.onOff(tr("Show FPS and Speed"), settings.showInfo);
+    int error = int(settings.shootingError);
+    if (kit.dropdown(tr("Shooting Error"), error, {tr("Off"), tr("Text Only"), tr("Graph Only"), tr("Both Text and Graph")},
+        tr("The firing error (yellow) and movement error (blue) of the last five seconds of shots, at the top right.")))
+        settings.shootingError = float(error);
     kit.endList();
 }
 
 void App::audioPage() {
     kit.beginList("audio", MenuKit::kTop);
-    kit.section(loc::tr("GAME"));
-    const auto volume = [&](const char* name, float& v) {
+    kit.section(tr("GAME"));
+    const auto volume = [&](const char* name, float& v, const char* hint = nullptr) {
         float hundred = v * 100;
-        if (kit.slider(loc::tr(name), hundred, 0, 100, 0, nullptr, nullptr, "%")) v = hundred / 100;
+        if (kit.slider(name, hundred, 0, 100, 0, hint, nullptr, "%")) v = hundred / 100;
     };
-    volume("Master Volume", settings.volume);
-    volume("Effects Volume", settings.effectsVolume);
-    volume("UI Volume", settings.uiVolume);
-    volume("Voice Volume", settings.voiceVolume);
-    volume("Music Volume", settings.musicVolume);
+    volume(tr("Master Volume"), settings.volume);
+    volume(tr("Effects Volume"), settings.effectsVolume);
+    volume(tr("UI Volume"), settings.uiVolume);
+    volume(tr("Voice Volume"), settings.voiceVolume, tr("The announcer, the agents and the skins that speak."));
+    // Sliders and the preview below share the newly selected category gains
+    // in this frame, without advancing the mixer twice.
     const AudioMix mix{test.on ? test.volume : settings.volume, settings.effectsVolume, settings.uiVolume, settings.voiceVolume};
     sound.setMix(mix);
     program.menuSound.setMix(mix);
-    kit.onOff(loc::tr("Announcer and Agent Voices"), settings.narration);
+    kit.onOff(tr("Announcer and Agent Voices"), settings.narration);
+    int speakers = settings.mono();
+    if (kit.dropdown(tr("Speaker Configuration"), speakers, {tr("Stereo"), tr("Mono")}, tr("Mono: both sides play the same. The music of the rhythm mode stays as it is.")))
+        settings.speakers = float(speakers);
+    const bool can = sound.canHrtf();
+    bool around = can && settings.usesHrtf();
+    kit.enabled(can && !settings.mono());
+    if (kit.onOff(tr("Simulate Surround Sound (HRTF)"), around, !can ? tr("It could not be started.")
+            : settings.mono() ? tr("Needs the stereo configuration.")
+            : tr("As in the game, the footsteps of the others are heard all around the head: ahead or behind, above or below. Only for stereo headphones, with any other 3D sound off.")))
+        settings.hrtf = around ? 1.f : 0.f;
+    kit.enabled(true);
     if (!hasSound) kit.note(loc::diagnostic(soundError));
-    kit.section(loc::tr("RHYTHM"));
-    volume("Hit Volume", settings.hitVolume);
+    kit.section(tr("RHYTHM"));
+    volume(tr("Music Volume"), settings.musicVolume);
+    volume(tr("Hit Volume"), settings.hitVolume);
     if (kit.settled()) hitSound(Judgement::Perfect);
     std::vector<std::string> sounds;
-    for (int k = 0; k < HitSounds::count(); k++) sounds.push_back(loc::tr(HitSounds::name(k)));
+    for (int k = 0; k < HitSounds::count(); k++) sounds.push_back(tr(HitSounds::name(k)));
     int which = int(settings.hitSound);
-    if (kit.dropdown(loc::tr("Hit Sound"), which, sounds)) {
+    if (kit.dropdown(tr("Hit Sound"), which, sounds)) {
         settings.hitSound = float(which);
         hitSound(Judgement::Perfect);
     }
-    kit.slider(loc::tr("Timing Offset"), settings.musicOffset, -300, 300, 0, loc::tr("Raise it if your perfect shots count as late."), nullptr, " ms");
+    kit.slider(tr("Timing Offset"), settings.musicOffset, -300, 300, 0, tr("Raise it if your perfect shots count as late."), nullptr, " ms");
     kit.endList();
 }

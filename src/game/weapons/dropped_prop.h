@@ -18,7 +18,7 @@ inline Matrix spinDroppedProp(Matrix m, Vec3 axis, float angle) {
 struct DroppedSupport {
     bool resting = false;
     int part = -1;
-    float up = 0;
+    World::PartPose pose;
 };
 
 // Bound rotation per sweep. Sweeping the corners as well as the centre
@@ -28,18 +28,30 @@ inline void stepDroppedProp(Matrix& m, Vec3& vel, Vec3 axis, float& spin, Droppe
     if (dt <= 0) return;
     if (support.resting) {
         if (support.part < 0) return;
-        float up = 0;
-        if (world.partOffset(support.part, up) && up >= support.up) {
-            m[14] += up - support.up;
-            support.up = up;
+        World::PartPose pose;
+        if (world.partPose(support.part, pose) && pose.by.z >= support.pose.by.z) {
+            const auto& old = support.pose;
+            const float cs = pose.cos * old.cos + pose.sin * old.sin;
+            const float sn = pose.sin * old.cos - pose.cos * old.sin;
+            if (pose.cos != old.cos || pose.sin != old.sin) {
+                const Vec3 p{m[12], m[13], m[14]};
+                const Vec3 from = p - old.by - old.hinge;
+                const Vec3 to = Vec3{from.x * cs - from.y * sn, from.x * sn + from.y * cs, from.z} + pose.hinge + pose.by;
+                m = spinDroppedProp(m, {0, 0, 1}, std::atan2(sn, cs));
+                m[12] = to.x; m[13] = to.y; m[14] = to.z;
+            } else {
+                const Vec3 move = pose.by - old.by;
+                m[12] += move.x; m[13] += move.y; m[14] += move.z;
+            }
+            support.pose = pose;
             return;
         }
         support = {};  // broken or descending platform: fall to the next surface
     }
-    constexpr float kStep = 1.f / 30, kClearance = .05f;
+    constexpr float kMaxSweepSeconds = 1.f / 30, kClearance = .05f;
     const Vec3 middle = (bounds.min + bounds.max) * .5f;
     while (!support.resting && dt > 1e-6f) {
-        const float h = std::min(dt, kStep);
+        const float h = std::min(dt, kMaxSweepSeconds);
         dt -= h;
         const Vec3 motion = (vel - Vec3{0, 0, 490 * h}) * h;
         vel.z -= 980 * h;
@@ -76,7 +88,7 @@ inline void stepDroppedProp(Matrix& m, Vec3& vel, Vec3 axis, float& spin, Droppe
         m[14] += correction.z;
         if (nearest.n.z > .45f) {
             support = {true, nearest.part};
-            if (support.part >= 0) world.partOffset(support.part, support.up);
+            if (support.part >= 0) world.partPose(support.part, support.pose);
             vel = {};
         } else {
             // A wall/ceiling contact should not freeze a magazine in mid-air.

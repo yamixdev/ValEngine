@@ -1,4 +1,4 @@
-"""Audit the two UI languages without opening any local game files."""
+"""Audit the Russian UI catalog and visible labels without opening any local game files."""
 import json
 from pathlib import Path
 import re
@@ -10,7 +10,7 @@ entries = {}
 errors = []
 q = r'"(?:\\.|[^"\\])*"'
 tables = sorted((src/'app').glob('locale_*.inc'))
-linked = set(re.findall(r'#include "app/(locale_[^"]+\.inc)"', (src/'app'/'locale.cpp').read_text(encoding='utf-8')))
+linked = set(re.findall(r'#include "app/(locale_[^"]+\.inc)"', (src/'game'/'ui'/'language.cpp').read_text(encoding='utf-8')))
 if linked != {p.name for p in tables}:
     errors.append('Catalogs used at runtime differ from the catalogs under test')
 for table in tables:
@@ -33,12 +33,12 @@ for table in tables:
 used = {'GETTING THE GAME READY', 'Language', 'System', 'Reading the scenery', 'Packages open'}
 for p in src.rglob('*.cpp'):
     source = p.read_text(encoding='utf-8')
-    for lit in re.findall(r'\bloc::tr\(\s*('+q+r')\s*\)', source):
+    for lit in re.findall(r'\b(?:loc::)?tr(?:Later|Count|Plural)?\(\s*('+q+r')', source):
         used.add(json.loads(lit))
     # These methods take visible captions, unlike e.g. beginArea/confirm, whose first argument is an internal ID.
     for match in re.finditer(r'\bkit\.(?:onOff|section|sideText|slider|button|note|bottom|side)\(\s*('+q+r')', source):
         label = json.loads(match[1])
-        if not label.startswith('##') and re.search(r'[A-Za-z]{2}', label):
+        if re.search(r'[A-Za-z]{2}', label.split('##', 1)[0]):
             errors.append(f"{p.relative_to(root)}:{source.count(chr(10), 0, match.start())+1}: untranslated widget label {label!r}")
     for first, second in re.findall(r'\bloc::tr\([^;?\n]*?\?\s*('+q+r')\s*:\s*('+q+r')\s*\)', source):
         used.update(label for label in (json.loads(first), json.loads(second)) if label)

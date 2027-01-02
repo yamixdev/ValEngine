@@ -1,6 +1,7 @@
 // What only exists with --test: fake hands, sequences of actions and the files with the results. docs/TESTING.md explains each
 // variable.
 #include "app/app.h"
+#include "game/ui/language.h"
 #include "engine/assets/data_names.h"
 #include <algorithm>
 #include <cctype>
@@ -14,6 +15,7 @@ void App::testSettings() {
     if (!test.voices.empty()) settings.narration = test.voices[0] == '1' ? 1.f : 0.f;
     if (!test.left.empty()) settings.leftHanded = test.left[0] == '1' ? 1.f : 0.f;
     if (!test.tracers.empty()) settings.tracers = test.tracers[0] == '1' ? 1.f : 0.f;
+    if (test.shootingError) settings.shootingError = float(test.shootingError);
     char variant[8]{};
     size_t n = 0;
     getenv_s(&n, variant, "VAL_VARIANT");
@@ -21,6 +23,9 @@ void App::testSettings() {
         WeaponEffects::playerVariant = std::atoi(variant);
         weapon.clearKills();  // the weapon read at start already wore the first one
     }
+    if (!test.hrtf.empty()) settings.hrtf = test.hrtf[0] == '1' ? 1.f : 0.f;
+    if (!test.volumes.empty()) std::istringstream(test.volumes) >> settings.effectsVolume >> settings.voiceVolume;
+    if (!test.speakers.empty()) settings.speakers = test.speakers[0] == '1' ? 1.f : 0.f;
     settings.botsEnabled = test.bots.empty() ? 0.f : 1.f;
     if (!test.bots.empty()) settings.botsCount = float(std::atof(test.bots.c_str()));
     const auto has = [&](char c) { return test.botsMode.find(c) != std::string::npos; };
@@ -41,6 +46,7 @@ void App::testSettings() {
         page = std::min(test.tab, kPages - 1);
         subpage[size_t(page)] = test.subtab;
     }
+    copyLabel(filter, textOf(test.skinSearch));
     if (test.collection == "Agent") shelf.agents = true;
     else {
         // weapon, or weapon/file of a skin
@@ -51,7 +57,7 @@ void App::testSettings() {
                 if (skinFile(dataFolder, k).stem() == test.collection.substr(bar + 1)) shelf.color = k.color;
     }
     for (const FakeKey& k : test.keys)
-        if (isWheel(k.k)) settings.keys.bind(ActJump, 1, k.k);
+        if (isWheel(k.k) && !test.wheelTakes) settings.keys.bind(ActJump, 1, k.k);
     if (test.toggle) settings.toggleCrouch = settings.toggleAim = 1;
 }
 
@@ -172,6 +178,12 @@ void App::testSequence() {
     size_t n = 0;
     char left[16];
     if (!getenv_s(&n, left, "VAL_LIFE") && n) life = float(std::atof(left));
+    if (test.dieAt > 0 && !deaths && elapsed() > test.dieAt) {
+        if (!test.weapon.empty()) loadout[0] = test.weapon, hand = 0;  // what it holds is what it falls with
+        life = 0;
+        die(Body, {-std::cos(yaw), -std::sin(yaw), 0});
+        placeCamera();
+    }
     if (testStep < test.sequence.size() && elapsed() > test.sequence[testStep].second)
         (hand == 2 ? knife : weapon).test(test.sequence[testStep++].first.c_str());
 }
@@ -189,6 +201,32 @@ void App::testSound() {
         largest = 0;
         mark = time;
     }
+}
+
+// VAL_HEAR: the step of a bot five meters away, from each direction in turn, always the same one. "turn" is ahead, and the head goes around once
+// while it sounds. hear.wav is what came out, and hear.txt at which second of it each one was asked for.
+void App::testHear() {
+    if (test.hear.empty() || !hasSound) return;
+    constexpr float kAway = 500, kTurn = .6f;  // cm, and seconds
+    static size_t done = 0;
+    static double turnsUntil = 0;
+    const auto file = test.folder / L"hear.txt";
+    surfaceSounds.expect(agentInUse);
+    if (elapsed() > 2 && sound.recorded() == 0) sound.record(float(test.time) + 5, test.visible);
+    if (time < turnsUntil) yaw += 6.2831853f * dt / kTurn;
+    if (done == test.hear.size() || elapsed() < TestOptions::kHearFrom + TestOptions::kHearEvery * double(done)) return;
+    const std::string& from = test.hear[done];
+    pitch = 0;
+    const Vec3 ahead{std::cos(yaw), std::sin(yaw), 0}, right{-std::sin(yaw), std::cos(yaw), 0}, up{0, 0, 1};
+    const Vec3 to = from == "right" ? right : from == "left" ? right * -1 : from == "behind" ? ahead * -1 : from == "above" ? up : from == "below" ? up * -1 : ahead;
+    const Vec3 at = camera.eye + to * kAway;
+    if (from == "turn") turnsUntil = time + kTurn;
+    std::ofstream f(file, done ? std::ios::app : std::ios::trunc);
+    if (!done) f << "hrtf " << (sound.hasHrtf() ? "on" : "off") << " speakers " << (settings.mono() ? "mono" : "stereo") << '\n';
+    f << from << ' ' << sound.recorded() << '\n';
+    sound.listen(camera.eye, yaw, pitch);
+    surfaceSounds.stepOf(sound, agentInUse, Foot::Run, groundSurface, kAway, directionOf(at, camera.eye), 0);
+    done++;
 }
 
 // The match some skins react to, and the skin's kill counter.
@@ -310,6 +348,58 @@ void App::writeFrameTimings(std::ostream& out) {
         gpu << s.frame << ',' << s.observedAt << ',' << s.warmed << ',' << gpuStatusName(s.status) << ',' << timingValue(s.ms) << '\n';
 }
 
+// Tour of the map: VAL_TOUR="24" saves that many views from places one walks to, spread over the map and always the same ones.
+void App::testTour() {
+    static const int wanted = [] {
+        char v[16]{};
+        size_t n = 0;
+        return getenv_s(&n, v, "VAL_TOUR") == 0 && n ? std::atoi(v) : 0;
+    }();
+    static std::vector<Vec3> eyes;
+    static int at = -1, wait = 0;
+    if (wanted <= 0 || !ways.valid()) return;
+    test.time = 1e9;
+    if (at >= wanted) {
+        test.time = 0;
+        return;
+    }
+    if (ways.wait_for(std::chrono::seconds(0)) != std::future_status::ready || elapsed() < 1) return;
+    const Ways& there = *ways.get();
+    if (there.empty()) {
+        at = wanted;
+        return;
+    }
+    if (eyes.empty()) {
+        // each one is the farthest from those already taken
+        std::vector<float> apart(there.size(), 1e30f);
+        for (int next = 0; int(eyes.size()) < wanted;) {
+            eyes.push_back(there.at(next));
+            for (int i = 0; i < int(there.size()); i++) {
+                const Vec3 d = there.at(i) - eyes.back();
+                apart[size_t(i)] = std::min(apart[size_t(i)], dot(d, d));
+            }
+            next = int(std::max_element(apart.begin(), apart.end()) - apart.begin());
+        }
+        // from each one towards the middle of the map, where there is more to see
+        Vec3 middle{};
+        for (const Vec3& e : eyes) middle = middle + e * (1.f / float(eyes.size()));
+        eyes.push_back(middle);
+    }
+    if (at >= 0 && ++wait < 6) return;
+    if (at >= 0) {
+        renderer.saveBmp((test.folder / (L"q" + std::to_wstring(at) + L".bmp")).wstring());
+        std::ofstream(test.folder / L"tour.txt", at ? std::ios::app : std::ios::trunc) << at << ' ' << test.camera.eye.x << ' '
+            << test.camera.eye.y << ' ' << test.camera.eye.z << ' ' << test.camera.yaw * 57.2957795f << '\n';
+    }
+    wait = 0;
+    if (++at >= wanted) return;
+    test.hasCamera = true;
+    test.camera.eye = eyes[size_t(at)] + Vec3{0, 0, 165};
+    const Vec3 to = eyes.back() - eyes[size_t(at)];
+    test.camera.yaw = std::atan2(to.y, to.x);
+    test.camera.tilt = -.1f;
+}
+
 void App::testFinish() {
     Vec3 &handMin = measures.handMin, &handMax = measures.handMax;
     if (elapsed() > 1.8 && weapon.ready()) {
@@ -328,18 +418,29 @@ void App::testFinish() {
         return;
     }
     if (elapsed() <= test.time) return;
+    if (!test.hear.empty() && !sound.saveRecording(test.folder / L"hear.wav")) std::ofstream(test.folder / L"hear.txt") << "ERROR nothing was recorded\n";
     if (drill) std::ofstream(test.folder / L"drill.txt") << "kills " << scoreboard.kills << " streak " << drill->number() << " of_skins "
         << Weapon::match.total << " in_round " << Weapon::match.inRound << '\n';
+    if (const Deathmatch* d = deathmatch()) {
+        std::ofstream f(test.folder / L"deathmatch.txt");
+        f << "left " << *d->clock() << " goal " << d->goal() << " ended " << d->ended() << " packs " << d->packs().size() << " bullets " << weapon.bullets << " reserve " << weapon.reserve << " life " << life << " rewards " << matchMoment.rewards << " taken " << matchMoment.packs << '\n';
+        for (const Deathmatch::Pack& p : d->packs()) f << "pack " << p.at.x << ' ' << p.at.y << ' ' << p.at.z << ' ' << p.left << '\n';
+        for (const int who : d->standings()) f << d->placeOf(who) << ' ' << fighterOf(who).name << ' ' << d->fighter(who).kills << ' ' << d->fighter(who).deaths << ' ' << (who ? gunName(bots.list[size_t(who - 1)].gun) : "") << '\n';
+    }
     if (rhythm) std::ofstream(test.folder / L"rhythm.txt") << rhythm->summary() << " kills " << weapon.match.total << " in_round " << weapon.match.inRound << '\n';
     if (parts.count()) {
         std::ofstream f(test.folder / L"parts.txt");
         for (size_t k = 0; k < parts.count(); k++) {
             const Box b = parts.box(int(k));
-            f << level.map.parts[k].name << " up " << parts.up(int(k)) << (parts.broken(int(k)) ? " broken" : " whole") << " from " << b.min.x << ' ' << b.min.y
+            f << level.map.parts[k].name << " up " << parts.moved(int(k)).z << " across " << std::hypot(parts.moved(int(k)).x, parts.moved(int(k)).y) << (parts.broken(int(k)) ? " broken" : " whole") << " from " << b.min.x << ' ' << b.min.y
               << ' ' << b.min.z << " to " << b.max.x << ' ' << b.max.y << ' ' << b.max.z << '\n';
+            const Vec3 heard = partHeardAt(int(k));
+            f << "  heard at " << heard.x << ' ' << heard.y << ' ' << heard.z << '\n';
+            for (const PartCpu::Switch& s : level.map.parts[k].switches) f << "  switch at " << s.place.x << ' ' << s.place.y << ' ' << s.place.z << '\n';
         }
     }
     std::ofstream(test.folder / L"surfaces.txt") << surfaceSounds.played << "--- bullets\n" << bulletLog;
+    std::ofstream(test.folder / L"ambience.txt") << ambience.list();
     std::ofstream(test.folder / L"voices.txt") << narrator.played;
     std::ofstream(test.folder / L"menu.txt") << "sounds " << cuesSaid << "peak " << menuPeak << "\n";
     const bool didSave = renderer.saveBmp((test.folder / L"capture.bmp").wstring());
@@ -365,7 +466,8 @@ void App::testFinish() {
         << level.world().triangles() << " bots " << (botRenderer.isReady() ? "ok" : botsError) << " points " << bots.points()
         << " opening_ms " << measures.openingMs << " points_ms " << measures.pointsMs << " kills " << scoreboard.kills << " hits " << scoreboard.hits << " head "
         << scoreboard.head << " bot_shots " << scoreboard.shots << " against " << measures.shotsAgainst << " damage "
-        << measures.damageTaken << " deaths " << deaths;
+        << measures.damageTaken << " deaths " << deaths << " body_gun " << (botRenderer.holdsOwn() ? "skin" : "standard");
+
     writeFrameTimings(report);
     ui.quit = true;
 }

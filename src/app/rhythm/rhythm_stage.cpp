@@ -1,5 +1,7 @@
 #include "app/rhythm/rhythm_stage.h"
 #include "app/locale.h"
+#include "app/file_picker.h"
+#include "game/ui/language.h"
 #include "app/locale_diagnostic.h"
 #include "app/hud_style.h"
 #include "app/window.h"
@@ -25,16 +27,10 @@ namespace {
     constexpr double kFadeIn = .3, kFadeOut = .25;  // of the orbs
     constexpr float kW = float(Screen::kWidth), kH = float(Screen::kHeight);
     constexpr wchar_t kExtension[] = L".beatmap";
-    // To the Recycle Bin, never for good without Windows asking.
-    bool recycle(const std::filesystem::path& file) {
-        std::wstring names = file.wstring();
-        names.push_back(0);
-        SHFILEOPSTRUCTW op{};
-        op.wFunc = FO_DELETE;
-        op.pFrom = names.c_str();
-        op.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI | FOF_WANTNUKEWARNING;
-        return SHFileOperationW(&op) == 0 && !op.fAnyOperationsAborted;
-    }
+    // Music videos are usually recorded as loud as possible: at full volume they would cover the weapon and distort with it.
+    constexpr float kMusicGain = .5f;
+
+    float musicGain(float slider) { return kMusicGain * slider * slider; }
 }
 
 bool RhythmStage::init(Renderer& renderer, const WallScreen& wall, const std::filesystem::path& folder, HWND window,
@@ -250,7 +246,7 @@ void RhythmStage::createSong(const std::filesystem::path& video) {
     m.video = video;
     const auto file = home / (home.filename().wstring() + kExtension);
     if (!saveBeatmap(file, m)) {
-        notice_ = "The beatmap could not be saved in " + textOf(folder_);
+        notice_ = tr("The beatmap could not be saved in ") + textOf(folder_);
         return;
     }
     listSongs();
@@ -266,7 +262,7 @@ void RhythmStage::copySong(const std::filesystem::path& file) {
     do fresh = file.parent_path() / (file.stem().wstring() + L" " + std::to_wstring(n++) + kExtension);
     while (std::filesystem::exists(fresh, e));
     m.title += " " + std::to_string(n - 1);
-    if (!saveBeatmap(fresh, m)) notice_ = "The copy could not be saved";
+    if (!saveBeatmap(fresh, m)) notice_ = tr("The copy could not be saved");
     listSongs();
 }
 
@@ -289,9 +285,9 @@ void RhythmStage::deleteSong() {
         map_ = {};
         file_.clear();
     }
-    if (!recycle(toDelete_.file)) notice_ = "The beatmap could not be deleted";
+    if (!recycle(toDelete_.file)) notice_ = tr("The beatmap could not be deleted");
     else {
-        if (withVideo && !recycle(toDelete_.video)) notice_ = "The video could not be deleted";
+        if (withVideo && !recycle(toDelete_.video)) notice_ = tr("The video could not be deleted");
         std::error_code e;  // the folder of the song only goes away when nothing is left in it
         const auto home = toDelete_.file.parent_path();
         if (home != folder_) std::filesystem::remove(home, e);

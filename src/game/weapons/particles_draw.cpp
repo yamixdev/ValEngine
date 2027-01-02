@@ -342,13 +342,13 @@ void Particles::draw(Renderer& v0, Paints& pi, const Camera& cam, const std::vec
                     const float side = std::max(std::abs(p.tam.x), std::abs(p.tam.y)) * scale;
                     boxes[i].add(pos, {side, side, side});
                     Sheet f;
-                    Vec3 a = pos - vel * .008f, q = pos;
+                    Vec3 a = pos - vel * .008f, sheetPosition = pos;
                     if (e.local) {
-                        q = transformPoint(q, localReturn);
+                        sheetPosition = transformPoint(sheetPosition, localReturn);
                         a = transformPoint(a, localReturn);
                     }
                     const float ty = e.alignment == 0 || e.alignment == 3 || e.alignment == 4 ? p.tam.x : p.tam.y;
-                    f = {{q.x, q.y, q.z, p.t}, {a.x, a.y, a.z, 0}, {p.tam.x * scale * p.turnsX, ty * scale * p.turnsY, p.spin,
+                    f = {{sheetPosition.x, sheetPosition.y, sheetPosition.z, p.t}, {a.x, a.y, a.z, 0}, {p.tam.x * scale * p.turnsX, ty * scale * p.turnsY, p.spin,
                         sub}, {p.color[0], p.color[1], p.color[2], p.color[3]}, {p.din[0], p.din[1], p.din[2], p.din[3]}};
                     std::memcpy(s, &f, sizeof f);
                     s += sizeof f;

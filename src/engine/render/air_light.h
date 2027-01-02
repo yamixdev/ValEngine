@@ -1,6 +1,7 @@
 // The light stored in the air of a map: it says how much light, and of which color, reaches a weapon or a person at each place.
 #pragma once
 #include "engine/physics/collision.h"
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -24,7 +25,13 @@ public:
     Vec3 at(const Vec3& p) const;
     bool empty() const { return samples_.empty(); }
 private:
+    void sort();
     std::vector<Sample> samples_;
+    // The samples that reach each cube of the map, in their order. Those of the widest ones are in no cube, and always count.
+    float cube_ = 400;  // cm
+    Vec3 low_;
+    int nx_ = 0, ny_ = 0, nz_ = 0;
+    std::vector<uint32_t> start_, inside_, wide_;
     Vec3 scale_{1, 1, 1};
 };
 

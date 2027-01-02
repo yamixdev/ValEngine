@@ -1,4 +1,5 @@
 #include "app/drills/drill_editor.h"
+#include "game/ui/language.h"
 #include "game/settings/keys.h"
 #include <algorithm>
 #include <cmath>
@@ -70,7 +71,7 @@ void DrillEditor::checkPaths(const World& world) {
         const bool walked = same(s.pos, q.pos) && s.way == q.way && std::equal(s.path.begin(), s.path.end(), q.path.begin(), q.path.end(), same);
         if (walked && s.yaw == q.yaw && same(plan.start, paths_[i].start)) continue;
         rehearsal.watched[i] = watched(s, plan.start, world);
-        paths_[i] = {s, plan.start, walked ? paths_[i].blocked : blockedAt(s, world)};
+        paths_[i] = {s, plan.start, walked ? paths_[i].blocked : blockedAt(s, world, map)};
         return;
     }
 }
@@ -178,7 +179,7 @@ void DrillEditor::update(const Input& in, const World& world) {
                         s->path.push_back(aim_.ground);
                         // to where the player holds, if it can be seen from there
                         const Vec3 eyes{0, 0, 165};
-                        s->yaw = world.raycast(aim_.ground + eyes, plan.start + eyes).found ? yawTo(from, aim_.ground) : yawTo(aim_.ground, plan.start);
+                        s->yaw = world.isOpen(aim_.ground + eyes, plan.start + eyes) ? yawTo(aim_.ground, plan.start) : yawTo(from, aim_.ground);
                     });
             } else if (pressed('E')) {
                 const bool there = aim_.spot != selected_ && aim_.fits && flat(aim_.ground, s->pos) > 45;
@@ -193,10 +194,10 @@ void DrillEditor::update(const Input& in, const World& world) {
         if (pressed('G') && aim_.found) {
             constexpr float kOnIt = 60;
             if (plan.spike && flat(aim_.ground, plan.spike->pos) < kOnIt) change([&] { plan.spike.reset(); });
-            else if (!sites) refuse("STILL READING THE BOMB SITES");
-            else if (sites->empty()) refuse("THIS MAP HAS NO BOMB SITE");
-            else if (!onSite(aim_.ground)) refuse("THE SPIKE ONLY GOES ON A BOMB SITE");
-            else if (!aim_.fits) refuse("NO ROOM TO PLANT IT THERE");
+            else if (!sites) refuse(tr("STILL READING THE BOMB SITES"));
+            else if (sites->empty()) refuse(tr("THIS MAP HAS NO BOMB SITE"));
+            else if (!onSite(aim_.ground)) refuse(tr("THE SPIKE ONLY GOES ON A BOMB SITE"));
+            else if (!aim_.fits) refuse(tr("NO ROOM TO PLANT IT THERE"));
             else change([&] { plan.spike = SpikeSpot{aim_.ground, in.yaw, plan.spike ? plan.spike->seconds : Spike::kFuse}; });
         }
         if (pressed('P') && aim_.fits && !aim_.low) change([&] {
@@ -214,7 +215,7 @@ void DrillEditor::update(const Input& in, const World& world) {
     for (int k = 0; k < 3; k++) {
         next_ = (next_ + 1) % marks;
         const Vec3 at = (next_ + 1 == marks ? plan.start : plan.spots[next_].pos) + Vec3{0, 0, 60};
-        inSight_[next_] = !world.raycast(eye, at).found;
+        inSight_[next_] = world.isOpen(eye, at);
     }
     for (size_t i = 0; i < marks; i++) shown_[i] += ((inSight_[i] ? 1.f : .3f) - shown_[i]) * (1 - std::exp(-in.dt * 10));
 }

@@ -1,8 +1,11 @@
 // Reads the bot file and draws the bots on the map.
 #pragma once
+#include "engine/render/skin_points.h"
 #include "game/bots/agent_pool.h"
 #include "game/bots/bots.h"
+#include "game/weapons/held_gun.h"
 #include "engine/render/model.h"
+#include "engine/render/scene.h"
 
 // Outline of every enemy; the menu turns it off and chooses the color: red, purple, yellow
 struct BotHighlight {
@@ -13,6 +16,19 @@ struct BotHighlight {
 };
 
 BotClip readClip(FileReader& l, size_t bones, int bodies);  // of a file of the extractor
+
+// What a bot wears over its whole body while nothing hurts it: the same material in the place of each of its own.
+struct BotShield {
+    static constexpr float kNone = -1;
+    const std::vector<MaterialCpu>* mat = nullptr;
+    const std::vector<P<ID3D11ShaderResourceView>>* tex = nullptr;
+    std::vector<Paint>* pin = nullptr;
+    int material = 0;
+    float comes = 0;  // seconds it takes to come in
+    const std::vector<std::vector<float>>* numbers = nullptr;  // of the material, along them
+    std::vector<float> since;  // seconds, of each bot of Bots::list; kNone: without it
+    bool on(size_t bot) const { return pin && bot < since.size() && since[bot] >= 0; }
+};
 
 class BotRenderer {
 public:
@@ -25,8 +41,25 @@ public:
         const std::vector<Paint>* pin = nullptr;
     } defuser;
     bool init(Renderer& v, const std::wstring& file, BotSkeleton& skeleton, std::string& error);
-    void draw(Renderer& v, const Bots& bots, float k, const Camera& cam, const Light& light, const World& world, const Vec3& sun,
-        bool hasSun, const AirLight& air, ID3D11ShaderResourceView* reflection, float dt);
+    // Between the eyes of the body of the player, looking ahead; none: it is not there, or has no eyes.
+    std::optional<Matrix> playerEyes(const Bots& bots, float k) const;
+    // scene: the map, already drawn: who is behind its walls is left out. None: a place without them.
+    void draw(Renderer& v, const Scene* scene, const Bots& bots, float k, const Camera& cam, const Light& light, const World& world, const Vec3& sun,
+        bool hasSun, const AirLight& air, ID3D11ShaderResourceView* reflection, float dt, bool others = true);  // others: and not only the body of the player
+    BoneMatrices skin(const AgentBody& a, const std::vector<Matrix>& bones) const { return copyPose(a.model, a.from, bones); }
+    // A weapon by itself. Lying: on its side, on the origin, pointing to +X.
+    static constexpr float kGunCell = 1.1f;
+    Matrix lying(ID3D11DeviceContext* x, BotGun g) const;
+    std::vector<SkinPoint> gunPoints(ID3D11DeviceContext* x, BotGun g, const Matrix& at) const;
+    void drawLoose(Renderer& v, BotGun g, const Matrix& at, const Camera& cam, const Light& light, const Vec3& sun, float sunSeen, const AirLight& air,
+        ID3D11ShaderResourceView* reflection);
+    const std::vector<MaterialCpu>& materials() const { return mat_; }
+    const std::vector<P<ID3D11ShaderResourceView>>& textures() const { return tex_; }
+    // What the body of the player falls with: its own weapon, in the place of the common one. Without parts, the common one.
+    void hold(BotGun which, HeldGun own);
+    void letGo() { own_ = {}; }
+    bool holdsOwn() const { return !own_.parts.empty(); }
+    const BotShield* shield = nullptr;  // none: nobody wears one
     BotHighlight highlight;
     AgentPool agents;
     std::vector<SoundEvent> sounds;  // body hit, head hit, kill
@@ -52,7 +85,12 @@ private:
         bool silenced = false;
     };
     std::array<Gun, kBotGuns> guns_;
-    void drawGun(ID3D11DeviceContext* x, const Gun& gun, const Bot& b, const Matrix& hand);
+    void prepare(Renderer& v, const Vec3& feet, const Camera& cam, const Light& light, const Vec3& sun, float sunSeen, const AirLight& air, ID3D11ShaderResourceView* reflection);
+    void drawGun(ID3D11DeviceContext* x, const Gun& gun, const Bot& b, const Matrix& hand, const std::vector<Paint>& pin);
+    HeldGun own_;
+    Matrix ownPlace_{};  // from its place to the one of the common weapon
+    void drawOwn(Renderer& v, const Matrix& hand);
+    void drawShield(Renderer& v, const Model& body, const BoneMatrices& bones, const Matrix& root, float since);
     std::vector<int> from_;  // same as AgentBody::from
     std::vector<std::string> bones_;  // of the shared body
     BoneMatrices copyPose(const Model& m, std::vector<int>& from, const std::vector<Matrix>& core) const;

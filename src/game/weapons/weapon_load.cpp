@@ -81,7 +81,8 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
     if ((l.one<int>() != 0) != eBase) throw std::runtime_error(eBase ? "weapon without arms" : "not a skin file");
     if (eBase) q0.mod[0] = readModel(l, d, q0.mat.size());
     q0.mod[1] = readModel(l, d, q0.mat.size());
-    if (q0.hasMagazine = l.one<int>() != 0) q0.mod[2] = readModel(l, d, q0.mat.size());
+    q0.hasMagazine = l.one<int>() != 0;
+    if (q0.hasMagazine) q0.mod[2] = readModel(l, d, q0.mat.size());
     for (size_t n = l.count(12); n--;) {
         Piece p;
         p.type = l.one<int>();
@@ -96,7 +97,8 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
                 for (auto& o : q) o = bone();
             }
         }
-        if (p.hasScopeFrame = l.one<int>() != 0) p.scopeFrame = readModel(l, d, q0.mat.size());
+        p.hasScopeFrame = l.one<int>() != 0;
+        if (p.hasScopeFrame) p.scopeFrame = readModel(l, d, q0.mat.size());
         p.traces.resize(l.count(12));
         for (auto& k : p.traces) {
             k.mat = l.one<int>();
@@ -110,12 +112,14 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
     {
         Ammo& u = q0.mun;
         u.second = l.one<int>();
-        if (u.hasSecond = l.one<int>() != 0) u.seg = readModel(l, d, q0.mat.size());
+        u.hasSecond = l.one<int>() != 0;
+        if (u.hasSecond) u.seg = readModel(l, d, q0.mat.size());
         u.point = l.text();
         u.count = std::clamp(l.one<int>(), 0, 32);
         u.shows = l.one<int>() != 0;
         u.hidesOnShot = l.one<int>() != 0;
-        if (u.hasBullet = l.one<int>() != 0) u.bullet = readModel(l, d, q0.mat.size());
+        u.hasBullet = l.one<int>() != 0;
+        if (u.hasBullet) u.bullet = readModel(l, d, q0.mat.size());
         for (Ejects& e : u.released) {
             if (!(e.found = l.one<int>() != 0)) continue;
             e.point = l.text();
@@ -129,7 +133,8 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
             e.inherits = v[7] > 0;
             e.life = v[8];
             e.spin = v[9];
-            if (e.hasModel = l.one<int>() != 0) e.m = readModel(l, d, q0.mat.size());
+            e.hasModel = l.one<int>() != 0;
+            if (e.hasModel) e.m = readModel(l, d, q0.mat.size());
         }
         for (int& n : u.onShot) n = l.one<int>();
     }
@@ -235,7 +240,8 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
         q0.num = WeaponStats::assemble(t);
     }
     if (!eBase) {
-        if (q0.hasJoined = l.one<int>() != 0) q0.joined = readModel(l, d, q0.mat.size());
+        q0.hasJoined = l.one<int>() != 0;
+        if (q0.hasJoined) q0.joined = readModel(l, d, q0.mat.size());
         for (size_t n = l.count(32); n--;) {
             Spin g;
             g.bone = l.text();
@@ -383,12 +389,12 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
                         if (p.size() != mb.parents.size()) continue;
                         const auto [qp, mp] = climb(p, wp);
                         const auto [qd, md] = climb(p, owner);
-                        const float d[3]{mp[12] - md[12], mp[13] - md[13], mp[14] - md[14]};
+                        const float difference[3]{mp[12] - md[12], mp[13] - md[13], mp[14] - md[14]};
                         float t[3];
                         for (int e = 0; e < 3; e++) {
-                            const float* l = &md[size_t(e) * 4];
-                            t[e] = (d[0] * l[0] + d[1] * l[1] + d[2] * l[2]) / std::max(1e-6f,
-                                l[0] * l[0] + l[1] * l[1] + l[2] * l[2]);
+                            const float* basis = &md[size_t(e) * 4];
+                            t[e] = (difference[0] * basis[0] + difference[1] * basis[1] + difference[2] * basis[2]) / std::max(1e-6f,
+                                basis[0] * basis[0] + basis[1] * basis[1] + basis[2] * basis[2]);
                         }
                         p[size_t(vacant)] = {normal(inverse(qd) * qp), {t[0], t[1], t[2]}, {1, 1, 1}};
                     }
@@ -400,8 +406,8 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
                     for (size_t i = 0; i < a.q.size(); i++) {
                         float sum = 0;
                         for (const auto& p : a.q) {
-                            const Vec3 d = p[size_t(vacant)].t - a.q[i][size_t(vacant)].t;
-                            sum += std::sqrt(dot(d, d));
+                            const Vec3 difference = p[size_t(vacant)].t - a.q[i][size_t(vacant)].t;
+                            sum += std::sqrt(dot(difference, difference));
                         }
                         if (sum < least) {
                             least = sum;
@@ -416,8 +422,8 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
                         const Bone here = a.q[i][size_t(vacant)];
                         bool holds = i + kHolds <= a.q.size();
                         for (size_t k = i + 1; holds && k < i + kHolds; k++) {
-                            const Vec3 d = a.q[k][size_t(vacant)].t - here.t;
-                            holds = dot(d, d) < .1f * .1f;
+                            const Vec3 difference = a.q[k][size_t(vacant)].t - here.t;
+                            holds = dot(difference, difference) < .1f * .1f;
                         }
                         if (holds) still = here;
                         a.q[i][size_t(vacant)] = still;
@@ -433,8 +439,8 @@ std::shared_ptr<Weapon::Package> Weapon::read(ID3D11Device* d, const std::wstrin
             for (size_t k = 0; k < a.q.size() && !a.jump; k++) {
                 Matrix g = matrix(a.q[k][size_t(hand)]);
                 for (int i = mb.parents[size_t(hand)]; i >= 0; i = mb.parents[size_t(i)]) g = g * matrix(a.q[k][size_t(i)]);
-                const Vec3 h{g[12], g[13], g[14]}, d = h - last;
-                if (k && dot(d, d) > 35 * 35 && std::abs(last.y) > last.x * .85f) a.jump = k;
+                const Vec3 h{g[12], g[13], g[14]}, distance = h - last;
+                if (k && dot(distance, distance) > 35 * 35 && std::abs(last.y) > last.x * .85f) a.jump = k;
                 last = h;
             }
             if (!a.jump) continue;

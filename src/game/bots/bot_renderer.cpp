@@ -1,6 +1,9 @@
 #include "game/bots/bot_renderer.h"
+#include "engine/render/model_points.h"
 #include "game/weapons/clip_pose.h"
+#include "game/weapons/same_axes.h"
 #include <cstring>
+#include <utility>
 
 // Where a bone of the model is, in the place of the model.
 static bool placeOf(const Model& m, int bone, Matrix& at) {
@@ -155,7 +158,7 @@ BoneMatrices BotRenderer::copyPose(const Model& m, std::vector<int>& from, const
 }
 
 // The weapon follows the hand by its root; the reload and the shot move its parts, and the pieces go with the bones they are on.
-void BotRenderer::drawGun(ID3D11DeviceContext* x, const Gun& gun, const Bot& b, const Matrix& hand) {
+void BotRenderer::drawGun(ID3D11DeviceContext* x, const Gun& gun, const Bot& b, const Matrix& hand, const std::vector<Paint>& pin) {
     std::vector<Bone> pose = gun.model.base;
     if (b.tFlash >= 0 && b.tFlash < gun.shot.dur) play(gun.model, gun.shot, b.tFlash, false, 1, pose);
     if (b.alive && b.motion.reload >= 0 && b.motion.reload < gun.reload.dur) play(gun.model, gun.reload, b.motion.reload, false, 1, pose);
@@ -166,16 +169,188 @@ void BotRenderer::drawGun(ID3D11DeviceContext* x, const Gun& gun, const Bot& b, 
         g[i] = gun.model.parents[i] < 0 ? matrix(pose[i]) * hand : matrix(pose[i]) * g[size_t(gun.model.parents[i])];
         os[i] = gun.model.inverse[i] * g[i];
     }
-    for (bool t : {false, true}) pi_.draw(x, gun.model, os, mat_, tex_, pin_, hand, t);
+    for (bool t : {false, true}) pi_.draw(x, gun.model, os, mat_, tex_, pin, hand, t);
     for (const Gun::Piece& p : gun.pieces) {
         const Matrix on = Matrix{p.scale, 0, 0, 0, 0, p.scale, 0, 0, 0, 0, p.scale, 0, 0, 0, 0, 1} * g[size_t(p.bone)];
         os.fill(on);
-        for (bool t : {false, true}) pi_.draw(x, p.model, os, mat_, tex_, pin_, on, t);
+        for (bool t : {false, true}) pi_.draw(x, p.model, os, mat_, tex_, pin, on, t);
     }
 }
 
-void BotRenderer::draw(Renderer& v, const Bots& bots, float k, const Camera& cam, const Light& light, const World& world,
-    const Vec3& sun, bool hasSun, const AirLight& air, ID3D11ShaderResourceView* reflection, float dt) {
+void BotRenderer::hold(BotGun which, HeldGun own) {
+    const Model& common = guns_[size_t(which)].model;
+    std::vector<std::pair<Vec3, Vec3>> both;
+    for (const auto& [name, at] : own.marks) {
+        Matrix m{};
+        if (!placeOf(common, common.bone(name.c_str()), m)) continue;
+        both.push_back({at, {m[12], m[13], m[14]}});
+        if (_stricmp(name.c_str(), "Root") == 0) std::swap(both.front(), both.back());
+    }
+    ownPlace_ = sameAxes(both);
+    own_ = std::move(own);
+}
+
+// With the light of the body, which was set before. The transparent parts go by their priority, as in the hands.
+void BotRenderer::drawOwn(Renderer& v, const Matrix& hand) {
+    ID3D11DeviceContext* x = v.ctx();
+    if (own_.glow) own_.glow(x);
+    const Matrix place = ownPlace_ * hand;
+    const auto paint = [&](const int* priority) {
+        for (const HeldGun::Part& p : own_.parts) {
+            BoneMatrices os{};
+            for (size_t i = 0; i < p.bones.size() && i < os.size(); i++) os[i] = p.bones[i] * place;
+            pi_.draw(x, *p.model, os, *p.mat, *p.tex, *p.pin, p.root * place, priority != nullptr, p.wears->empty() ? nullptr : p.wears,
+                priority);
+        }
+    };
+    pi_.originals.mark = Paints::kWeapon;
+    pi_.models(x);
+    paint(nullptr);
+    std::map<int, bool> levels;
+    for (const HeldGun::Part& p : own_.parts) Painter::priorities(*p.model, *p.mat, *p.pin, p.wears->empty() ? nullptr : p.wears, levels);
+    if (!levels.empty()) {
+        // some of them show what is behind, or how far it is
+        pi_.originals.scene(v.copyScene());
+        ID3D11ShaderResourceView *z = nullptr, *mark = nullptr;
+        v.copyDepth(z, mark);
+        pi_.originals.depth(z, mark);
+        for (const auto& level : levels) paint(&level.first);
+        pi_.originals.scene(nullptr);
+        pi_.originals.depth(nullptr, nullptr);
+    }
+    pi_.originals.mark = 0;
+    pi_.bind(x);
+    pi_.models(x);
+}
+
+void BotRenderer::drawShield(Renderer& v, const Model& body, const BoneMatrices& bones, const Matrix& root, float since) {
+    ID3D11DeviceContext* x = v.ctx();
+    Paint& p = (*shield->pin)[size_t(shield->material)];
+    const auto& all = *shield->numbers;
+    const float at = std::clamp(since / shield->comes, 0.f, 1.f) * float(all.size() - 1);
+    const size_t a = size_t(at), b = std::min(a + 1, all.size() - 1);
+    std::vector<float> now = p.normal;
+    for (size_t i = 0; i < now.size() && i < all[a].size(); i++) now[i] = all[a][i] + (all[b][i] - all[a][i]) * (at - float(a));
+    if (!p.living) {
+        const CD3D11_BUFFER_DESC d(UINT(now.size() * 4), D3D11_BIND_CONSTANT_BUFFER, D3D11_USAGE_DYNAMIC, D3D11_CPU_ACCESS_WRITE);
+        if (FAILED(v.dev()->CreateBuffer(&d, nullptr, &p.living))) return;
+    }
+    D3D11_MAPPED_SUBRESOURCE r;
+    if (FAILED(x->Map(p.living.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &r))) return;
+    std::memcpy(r.pData, now.data(), now.size() * 4);
+    x->Unmap(p.living.Get(), 0);
+    p.alive = true;
+    int last = 0;
+    for (const SectionCpu& s : body.sections) last = std::max(last, s.material);
+    const std::vector<int> wears(size_t(last) + 1, shield->material);
+    // it shows what is behind, and how far it is
+    pi_.originals.scene(v.copyScene());
+    ID3D11ShaderResourceView *z = nullptr, *mark = nullptr;
+    v.copyDepth(z, mark);
+    pi_.originals.depth(z, mark);
+    for (bool t : {false, true}) pi_.draw(x, body, bones, *shield->mat, *shield->tex, *shield->pin, root, t, &wears);
+    pi_.originals.scene(nullptr);
+    pi_.originals.depth(nullptr, nullptr);
+    pi_.bind(x);
+    pi_.models(x);
+}
+
+std::vector<SkinPoint> BotRenderer::gunPoints(ID3D11DeviceContext* x, BotGun which, const Matrix& at) const {
+    std::vector<SkinPoint> r;
+    if (!ok_) return r;
+    const Gun& gun = guns_[size_t(which)];
+    std::vector<Matrix> g(gun.model.base.size());
+    for (size_t i = 0; i < g.size(); i++) g[i] = matrix(gun.model.base[i]) * (gun.model.parents[i] < 0 ? at : g[size_t(gun.model.parents[i])]);
+    const auto add = [&](const Model& m, float scale, const auto& place) {
+        for (SkinPoint p : pointsOf(x, m, kGunCell / scale)) {
+            const size_t k = size_t(p.material);
+            if (!mat_[k].mode || (k < pin_.size() && pin_[k].exists && pin_[k].blend > 1)) continue;
+            p.p = transformPoint(p.p, place(p.bone[std::max_element(p.weight, p.weight + 4) - p.weight]));
+            p.size = kGunCell;
+            p.bone[0] = 0;
+            std::fill(p.weight, p.weight + 4, 0.f);
+            p.weight[0] = 1;
+            r.push_back(p);
+        }
+    };
+    add(gun.model, 1, [&](size_t b) { return b < g.size() ? gun.model.inverse[b] * g[b] : at; });
+    for (const Gun::Piece& p : gun.pieces) {
+        const Matrix on = Matrix{p.scale, 0, 0, 0, 0, p.scale, 0, 0, 0, 0, p.scale, 0, 0, 0, 0, 1} * g[size_t(p.bone)];
+        add(p.model, p.scale, [&](size_t) { return on; });
+    }
+    return r;
+}
+
+Matrix BotRenderer::lying(ID3D11DeviceContext* x, BotGun which) const {
+    Matrix side{1, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1};
+    Vec3 low{1e9f, 1e9f, 1e9f}, high = low * -1;
+    for (const SkinPoint& p : gunPoints(x, which, side)) {
+        low = {std::min(low.x, p.p.x), std::min(low.y, p.p.y), std::min(low.z, p.p.z)};
+        high = {std::max(high.x, p.p.x), std::max(high.y, p.p.y), std::max(high.z, p.p.z)};
+    }
+    if (low.x > high.x) return side;
+    side[12] = -(low.x + high.x) / 2;
+    side[13] = -(low.y + high.y) / 2;
+    side[14] = -low.z;
+    return side;
+}
+
+void BotRenderer::drawLoose(Renderer& v, BotGun g, const Matrix& at, const Camera& cam, const Light& light, const Vec3& sun, float sunSeen, const AirLight& air,
+    ID3D11ShaderResourceView* reflection) {
+    if (!ok_) return;
+    prepare(v, {at[12], at[13], at[14]}, cam, light, sun, sunSeen, air, reflection);
+    Bot b;
+    b.tFlash = -1;
+    b.motion.reload = -1;
+    drawGun(v.ctx(), guns_[size_t(g)], b, at, {});  // by our own light: that of the game leaves black metal on the ground as a hole in it
+}
+
+void BotRenderer::prepare(Renderer& v, const Vec3& feet, const Camera& cam, const Light& light, const Vec3& sun, float sunSeen, const AirLight& air,
+    ID3D11ShaderResourceView* reflection) {
+    ID3D11DeviceContext* x = v.ctx();
+    ModelFrame q{};
+    cameraMatrix(cam, v.aspect(), q.vp);
+    std::memcpy(q.eye, &cam.eye, 12);
+    std::memcpy(q.sun, &sun, 12);
+    q.sun[3] = sunSeen;
+    q.light[0] = light.sun;
+    q.light[1] = light.ambient;
+    q.light[2] = light.exposure;
+    pi_.bind(x);
+    pi_.models(x);
+    pi_.climb(x, pi_.cb.Get(), &q, sizeof q);
+    PaintFrame qp;
+    qp.cam = cam;
+    qp.aspect = v.aspect();
+    qp.width = v.width();
+    qp.height = v.height();
+    qp.air(air.at(feet + Vec3{0, 0, AirLight::kAboveFeet}));
+    qp.sun = sun;
+    qp.sunColor = Vec3{1, .9f, .75f} * (light.sun * (.2f + .8f * sunSeen));
+    qp.reflection = reflection;
+    pi_.originals.frame(x, qp);
+}
+
+std::optional<Matrix> BotRenderer::playerEyes(const Bots& bots, float k) const {
+    const AgentBody* agent = agents.at(AgentPool::kPlayer);
+    if (!agent || !bots.standing) return {};
+    const Model& m = agent->model;
+    const auto shared = std::find(bones_.begin(), bones_.end(), "Head");
+    // in the pose the model was made in, where it looks to +X; what is on the head never moves
+    Matrix h{}, l{}, r{};
+    if (shared == bones_.end() || !placeOf(m, m.bone("Head"), h) || !placeOf(m, m.bone("L_Eyeball"), l) || !placeOf(m, m.bone("R_Eyeball"), r)) return {};
+    const Matrix here{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, (l[12] + r[12]) / 2, (l[13] + r[13]) / 2, (l[14] + r[14]) / 2, 1};
+    return here * rigidInverse(h) * bots.bones(*bots.standing, k)[size_t(shared - bones_.begin())];
+}
+
+// Around all of a bot and of what it holds, standing or lying on the ground.
+static TurnedBox boxOf(const Bot& b) {
+    const float wide = b.alive ? 160.f : 270.f, high = b.alive ? 135.f : 270.f;
+    return {b.j.pos + Vec3{0, 0, b.alive ? 95.f : 30.f}, {{wide, 0, 0}, {0, wide, 0}, {0, 0, high}}};
+}
+
+void BotRenderer::draw(Renderer& v, const Scene* scene, const Bots& bots, float k, const Camera& cam, const Light& light, const World& world,
+    const Vec3& sun, bool hasSun, const AirLight& air, ID3D11ShaderResourceView* reflection, float dt, bool others) {
     if (!ok_) return;
     ID3D11DeviceContext* x = v.ctx();
     ModelFrame q{};
@@ -196,15 +371,42 @@ void BotRenderer::draw(Renderer& v, const Bots& bots, float k, const Camera& cam
     };
     std::vector<Flash> flashes;
     // the first one is the body of the player
-    const size_t all = bots.list.size() + 1;
+    const size_t all = others ? bots.list.size() + 1 : 1;
     if (sun_.size() < all) sun_.resize(all);
+    if (worn_.size() < all) worn_.resize(all);
+    // What it has on goes on moving behind the walls, to come out of there as it would be.
+    const auto wear = [&](size_t which, const Bot& b, const AgentBody* agent, const std::vector<Matrix>& g) -> Particles& {
+        auto& worn = worn_[which];
+        if (!worn || worn->agent.get() != agent) {
+            worn = std::make_unique<Worn>();
+            worn->agent = agents.share(b.agent);
+            worn->fx.init(v.dev());
+            worn->fx.bind(worn->agent, agent->fx, agent->pin, names::kAlways, false, {});
+        }
+        // the face goes out with the character
+        if (!b.alive) worn->fx.clear();
+        else if (!worn->fx.has(names::kAlways)) worn->fx.bind(worn->agent, agent->fx, agent->pin, names::kAlways, false, {});
+        worn->fx.step(dt, 0, [&](const std::string& point, Matrix& m) {
+            const auto i = std::find(bones_.begin(), bones_.end(), point);
+            if (i == bones_.end()) return false;
+            m = g[size_t(i - bones_.begin())];
+            return true;
+        }, eye);
+        return worn->fx;
+    };
     for (size_t which = 0; which < all; which++) {
-        if (!which && !bots.fallen) continue;
-        const Bot& b = which ? bots.list[which - 1] : *bots.fallen;
+        if (!which && !bots.fallen && (!bots.standing || bots.unseen)) continue;
+        const Bot& b = which ? bots.list[which - 1] : bots.fallen ? *bots.fallen : *bots.standing;
         if (!b.exists) continue;
         const Vec3 d = b.j.pos - cam.eye;
         if (d.x * cg + d.y * sg < -250)
             continue;  // behind the camera
+        const AgentBody* agent = agents.at(b.agent);
+        const bool wears = agent && !agent->fx.places.empty();
+        if (which && scene && scene->hides(boxOf(b))) {
+            if (wears) wear(which, b, agent, bots.bones(b, k));
+            continue;
+        }
         const Vec3 chest = b.j.pos + Vec3{0, 0, 130};
         // looking for the sun through a whole map is slow: again only after some steps
         SunSeen& seen = sun_[which];
@@ -224,11 +426,12 @@ void BotRenderer::draw(Renderer& v, const Bots& bots, float k, const Camera& cam
         pi_.originals.frame(x, qp);
         const Matrix pe{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, b.j.pos.x, b.j.pos.y, b.j.pos.z, 1};
         const auto g = bots.bones(b, k);
-        const AgentBody* agent = agents.at(b.agent);
         const Model& body = agent ? agent->model : body_;
         const auto& bodyMaterials = agent ? agent->mat : mat_;
         const auto bodyBones = copyPose(body, agent ? agent->from : from_, g);
-        for (bool t : {false, true})
+        const bool shielded = which && b.alive && shield && shield->on(which - 1);
+        if (shielded) drawShield(v, body, bodyBones, pe, shield->since[which - 1]);
+        else for (bool t : {false, true})
             pi_.draw(x, body, bodyBones, bodyMaterials, agent ? agent->tex : tex_, agent ? agent->pin : pin_, pe, t);
         const Gun& gun = guns_[size_t(b.gun)];
         const Matrix hand = gun.model.inverse[size_t(gun.root)] * g[size_t(hand_)];
@@ -238,30 +441,14 @@ void BotRenderer::draw(Renderer& v, const Bots& bots, float k, const Camera& cam
             BoneMatrices os{};
             os.fill(place);
             for (bool t : {false, true}) pi_.draw(x, *defuser.model, os, *defuser.mat, *defuser.tex, *defuser.pin, place, t);
-        } else drawGun(x, gun, b, hand);
-        if (agent && !agent->fx.places.empty()) {
-            if (worn_.size() < all) worn_.resize(all);
-            auto& worn = worn_[which];
-            if (!worn || worn->agent.get() != agent) {
-                worn = std::make_unique<Worn>();
-                worn->agent = agents.share(b.agent);
-                worn->fx.init(v.dev());
-                worn->fx.bind(worn->agent, agent->fx, agent->pin, names::kAlways, false, {});
-            }
-            // the face goes out with the character
-            if (!b.alive) worn->fx.clear();
-            else if (!worn->fx.has(names::kAlways)) worn->fx.bind(worn->agent, agent->fx, agent->pin, names::kAlways, false, {});
-            worn->fx.step(dt, 0, [&](const std::string& point, Matrix& m) {
-                const auto i = std::find(bones_.begin(), bones_.end(), point);
-                if (i == bones_.end()) return false;
-                m = g[size_t(i - bones_.begin())];
-                return true;
-            }, eye);
-            worn->fx.draw(v, pi_.originals, cam);
+        } else if (!which && bots.fallen && holdsOwn()) drawOwn(v, hand);
+        else if (which || bots.fallen || !(bots.held || bots.bare)) drawGun(x, gun, b, hand, pin_);
+        if (wears) {
+            wear(which, b, agent, g).draw(v, pi_.originals, cam);
             pi_.bind(x);
             pi_.models(x);
         }
-        if (b.alive && highlight.on && highlight.strength > 0) {
+        if (which && b.alive && highlight.on && highlight.strength > 0) {
             // game colors, in linear light and 2.5 times stronger
             static const Vec3 colors[] = {{2.5f, .0631f, 0}, {.9907f, .0053f, 1.9374f}, {2.5f, 2.5f, 0}};
             const Vec3 color = colors[std::clamp(highlight.color, 0, 2)];

@@ -145,6 +145,28 @@ int main() {
         verifies("   with new bots", float(g.drill.living()), 1, 3);
     }
 
+    // With one at a time, nearby paths must not bring a second bot along early.
+    {
+        DrillPlan one = p;
+        one.atOnce = 1;
+        one.gap = 4;  // even the shortest normal gap is 2.4 s, a pair takes at most .5 s
+        one.spots.resize(2);
+        constexpr int kTrials = 16;
+        int killed = 0, early = 0, next = 0;
+        for (int seed = 0; seed < kTrials; seed++) {
+            Match g(one, m, seed);
+            g.run(Drill::kCountdown + .25f);
+            killed += g.kill();
+            g.run(1);
+            early += g.drill.living();
+            g.run(5);
+            next += g.drill.living();
+        }
+        verifies("the first bot can be killed right away", float(killed), kTrials, kTrials);
+        verifies("the next one waits even on a nearby path", float(early), 0, 0);
+        verifies("   and comes after the gap", float(next), kTrials, kTrials);
+    }
+
     // without end, always at the same pace
     {
         DrillPlan one = p;
@@ -315,7 +337,7 @@ int main() {
         one.enemies = 2;
         one.atOnce = 2;
         // they hold behind the wall, out of the sight of the player
-        for (DrillSpot& s : one.spots) s.path = {{1300, 600, 1}}, s.pos.y = 300;
+        for (DrillSpot& spot : one.spots) spot.path = {{1300, 600, 1}}, spot.pos.y = 300;
         DrillPlan again;
         verifies("the spike is saved too", float(savePlan(one, file) && loadPlan(again, file) && again.spike && again.enemies == 2), 1, 1);
         verifies("   with its place and time", again.spike ? again.spike->seconds + again.spike->pos.x : 0, -1460, -1460);

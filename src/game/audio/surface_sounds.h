@@ -17,12 +17,12 @@ public:
     void expectKnife(const std::string& event) { load(event); }
     void update();  // takes what finished loading; once per frame
     void step(Sound& sound, Foot foot, int surface, const std::string& weapon);
-    // The step of an enemy, which the game records apart. side: from -1 (left) to 1 (right); detour: cm that the way around the walls is
+    // The step of an enemy, which the game records apart. detour: cm that the way around the walls is
     // longer than the straight line, 0 for one in sight.
-    void stepOf(Sound& sound, const std::string& agent, Foot foot, int surface, float dist, float side, float detour);
+    void stepOf(Sound& sound, const std::string& agent, Foot foot, int surface, float dist, const Direction& toward, float detour);
     Muffle shotMuffle(float detour) const { return muffle("shot", 0, detour); }  // of the weapon of an enemy
     void knife(Sound& sound, const std::string& event, int surface, float dist);  // event: the one of the knife in hand
-    void impact(Sound& sound, Touch::Kind kind, int surface, float dist, float side);
+    void impact(Sound& sound, Touch::Kind kind, int surface, float dist, const Direction& toward);
     float pace = .3f, landing = 105;
     std::string played;  // what was asked to play, while a test keeps it
     bool keepsList = false;
@@ -41,7 +41,7 @@ private:
     Muffle muffle(const std::string& event, float dist, float detour) const;
     static std::unique_ptr<Event> read(const std::filesystem::path& file);
     void load(const std::string& event);
-    void play(Sound& sound, const Line& line, int surface, float dist = -1, float side = 0, const Muffle& muffle = {});
+    void play(Sound& sound, const Line& line, int surface, float dist = -1, const Direction& toward = {}, const Muffle& muffle = {});
     std::filesystem::path folder_;
     std::vector<Line> lines_;
     std::vector<float> path_;  // how much a wall muffles, for each 75 cm of detour

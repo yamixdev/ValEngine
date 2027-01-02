@@ -231,7 +231,7 @@ void AbilityView::play(const std::string& event, Sound* sound, const Ear& ear, i
     for (int s : e.starts)
         if (e.from == Data::Self) sound->play(data_->sounds[size_t(s)], 0, true, strength);
         else {
-            sound->playFollowed(data_->sounds[size_t(s)], data_->curves[size_t(s)], std::sqrt(dot(d, d)), ear.side(at), 0, id);
+            sound->playFollowed(data_->sounds[size_t(s)], data_->curves[size_t(s)], std::sqrt(dot(d, d)), ear.toward(at), 0, id);
             sounding_.push_back({s, id, at});
         }
 }
@@ -261,7 +261,7 @@ void AbilityView::update(AbilityKit& kit, Sound* sound, const Ear& ear, float al
             for (const Thrown& t : kit.thrown)
                 if (t.id == s.id) s.at = t.pos;
             const Vec3 d = s.at - ear.at;
-            sound->follow(data_->sounds[size_t(s.sound)], data_->curves[size_t(s.sound)], std::sqrt(dot(d, d)), ear.side(s.at), s.id);
+            sound->follow(data_->sounds[size_t(s.sound)], data_->curves[size_t(s.sound)], std::sqrt(dot(d, d)), ear.toward(s.at), s.id);
         }
         shape(kit, *sound);
     }
@@ -318,14 +318,32 @@ void AbilityView::frame(Renderer& v, const Frame& f, const Camera& lens, float f
     pi_.originals.frame(x, p);
 }
 
+void AbilityView::drawFlights(ID3D11DeviceContext* x, bool translucent) {
+    for (const Flight& n : flights_) {
+        if (!n.launched || data_->thing.sections.empty()) continue;
+        const Vec3 way = n.to - n.from;
+        BoneMatrices one{};
+        one[0] = facing(n.from + way * std::min(1.f, n.t / kTrip), way);
+        pi_.draw(x, data_->thing, one, data_->mat, data_->tex, data_->pin, one[0], translucent);
+    }
+}
+
+void AbilityView::drawSolid(Renderer& v, const Frame& f) {
+    if (!data_) return;
+    for (Flight& n : flights_) n.t += n.launched ? f.dt : 0;
+    std::erase_if(flights_, [](const Flight& n) { return n.t > (n.sticks ? kStays : kTrip); });
+    if (flights_.empty()) return;
+    frame(v, f, f.cam, 0);
+    pi_.originals.mark = 0;
+    drawFlights(v.ctx(), false);
+}
+
 void AbilityView::draw(Renderer& v, const Frame& f, const AbilityKit& kit, const Vec3& feet) {
     if (!data_) return;
     world_.step(f.dt, 0, [&](const std::string&, Matrix& at) {
         at = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, feet.x, feet.y, feet.z, 1};
         return true;
     }, eyeOf(f.cam));
-    for (Flight& n : flights_) n.t += n.launched ? f.dt : 0;
-    std::erase_if(flights_, [](const Flight& n) { return n.t > (n.sticks ? kStays : kTrip); });
     if (!world_.count() && flights_.empty()) {
         fog(v, f, kit);
         return;
@@ -340,14 +358,7 @@ void AbilityView::draw(Renderer& v, const Frame& f, const AbilityKit& kit, const
         pi_.originals.depth(z, mark);
     };
     ready();
-    for (const bool translucent : {false, true})
-        for (const Flight& n : flights_) {
-            if (!n.launched || data_->thing.sections.empty()) continue;
-            const Vec3 way = n.to - n.from;
-            BoneMatrices one{};
-            one[0] = facing(n.from + way * std::min(1.f, n.t / kTrip), way);
-            pi_.draw(x, data_->thing, one, data_->mat, data_->tex, data_->pin, one[0], translucent);
-        }
+    drawFlights(x, true);
     world_.warm(x, pi_.originals);
     // the opaque wall of the smoke fades with everything else that is far; what is translucent in it does not
     bool faded = false;

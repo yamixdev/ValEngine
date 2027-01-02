@@ -1,6 +1,7 @@
 // What the editor of drills shows: the marks on the floor of the map and, over them, the panels, in the look of the HUD of the game.
 #include "app/drills/drill_editor.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include "app/game_hud/key_icon.h"
 #include "game/settings/keys.h"
 #include <algorithm>
@@ -213,7 +214,7 @@ void DrillEditor::drawTitle(GameHud& hud) const {
     HudArt& art = hud.art;
     constexpr float kTop = 24, kHeight = 92, kTitle = 34, kSmall = 11.5f, kGap = 26;
     const float center = art.width() / 2;
-    const std::string title = shortened(art, HudArt::Title, kTitle, capitals(plan.fullTitle()), 700);
+    const std::string title = shortened(art, HudArt::Title, kTitle, upperCase(plan.fullTitle()), 700);
     const auto [least, most] = plan.bots();
     std::vector<std::string> facts{plural(plan.spots.size(), plan.defense ? "PATH" : "PLACE")};
     if (plan.defense) facts.push_back(plural(size_t(plan.atOnce), "BOT") + loc::tr(" AT ONCE"));
@@ -240,7 +241,7 @@ void DrillEditor::drawTitle(GameHud& hud) const {
 
 void DrillEditor::drawCard(GameHud& hud) const {
     HudArt& art = hud.art;
-    constexpr float kLeft = 40, kWidth = 372, kSides = 20, kRow = 46, kHead = 62, kGun = 96, kKeys = 58;
+    constexpr float kLeft = 40, kSides = 20, kRow = 46, kHead = 62, kGun = 96, kKeys = 58;
     struct Line {
         int key;
         const char* does;
@@ -249,43 +250,46 @@ void DrillEditor::drawCard(GameHud& hud) const {
     std::vector<Line> lines;
     const DrillSpot* s = selected_ >= 0 && size_t(selected_) < plan.spots.size() ? &plan.spots[size_t(selected_)] : nullptr;
     if (s && plan.defense) {
-        static constexpr const char* kWays[] = {"RUNNING", "WALKING", "JUMP AT THE END", "RUNNING"};
-        lines = {{kWheelUp, loc::tr("Weapon"), s->gun < 0 ? loc::tr("ANY") : capitals(gunName(BotGun(s->gun)))}, {'E', loc::tr("Path goes on to there"), plural(s->path.size(), "STEP")},
-            {'E', loc::tr("On a step, to take it out"), ""}, {'Q', loc::tr("Comes"), loc::tr(kWays[int(s->way)])}, {'C', loc::tr("At the end"), s->crouched ? loc::tr("CROUCHED") : loc::tr("STANDING")},
-            {VK_RBUTTON, loc::tr("Aims there, on the way too"), ""}, {VK_LBUTTON, loc::tr("Hold on it or a step, to move"), ""}, {'X', loc::tr("Delete"), ""}};
+        const char* kWays[] = {tr("RUNNING"), tr("WALKING"), tr("JUMP AT THE END"), tr("RUNNING")};
+        lines = {{kWheelUp, tr("Weapon"), s->gun < 0 ? tr("ANY") : upperCase(tr(gunName(BotGun(s->gun))))}, {'E', tr("Path goes on to there"), plural(s->path.size(), "STEP")},
+            {'E', tr("On a step, to take it out"), ""}, {'Q', tr("Comes"), kWays[int(s->way)]}, {'C', tr("At the end"), s->crouched ? tr("CROUCHED") : tr("STANDING")},
+            {VK_RBUTTON, tr("Aims there, on the way too"), ""}, {VK_LBUTTON, tr("Hold on it or a step, to move"), ""}, {'X', tr("Delete"), ""}};
     } else if (s) {
-        static constexpr const char* kWays[] = {"RUNNING", "WALKING", "JUMPING", "TO CROUCH"};
-        lines = {{kWheelUp, loc::tr("Weapon"), s->gun < 0 ? loc::tr("ANY") : capitals(gunName(BotGun(s->gun)))}, {'C', loc::tr("Stance"), s->crouched ? loc::tr("CROUCHED") : loc::tr("STANDING")},
-            {VK_RBUTTON, loc::tr("Look there"), ""}, {'E', s->opens ? loc::tr("Comes out there, or stays") : loc::tr("Come out there"), s->opens ? "" : loc::tr("STAYS")}};
-        if (s->opens) lines.push_back({'Q', loc::tr("Comes out"), loc::tr(kWays[int(s->way)])});
-        lines.push_back({VK_LBUTTON, loc::tr("Hold to move"), ""});
-        lines.push_back({'X', loc::tr("Delete"), ""});
+        const char* kWays[] = {tr("RUNNING"), tr("WALKING"), tr("JUMPING"), tr("TO CROUCH")};
+        lines = {{kWheelUp, tr("Weapon"), s->gun < 0 ? tr("ANY") : upperCase(tr(gunName(BotGun(s->gun))))}, {'C', tr("Stance"), s->crouched ? tr("CROUCHED") : tr("STANDING")},
+            {VK_RBUTTON, tr("Look there"), ""}, {'E', s->opens ? tr("Comes out there, or stays") : tr("Come out there"), s->opens ? "" : tr("STAYS")}};
+        if (s->opens) lines.push_back({'Q', tr("Comes out"), kWays[int(s->way)]});
+        lines.push_back({VK_LBUTTON, tr("Hold to move"), ""});
+        lines.push_back({'X', tr("Delete"), ""});
     } else
-        lines = {{VK_LBUTTON, plan.defense ? loc::tr("Place a bot where it comes from") : loc::tr("Place a bot, on the floor or a box"), ""}, {VK_LBUTTON, loc::tr("Hold and drag to turn it"), ""}, {VK_LBUTTON, loc::tr("On a bot, to change it"), ""},
-            {'P', loc::tr("You start there, looking this way"), ""}};
-    if (!s) lines.push_back({'G', plan.spike ? loc::tr("Spike there; on it, to take it out") : loc::tr("Plant the spike, on a bomb site"), ""});
+        lines = {{VK_LBUTTON, plan.defense ? tr("Place a bot where it comes from") : tr("Place a bot, on the floor or a box"), ""}, {VK_LBUTTON, tr("Hold and drag to turn it"), ""}, {VK_LBUTTON, tr("On a bot, to change it"), ""},
+            {'P', tr("You start there, looking this way"), ""}};
+    if (!s) lines.push_back({'G', plan.spike ? tr("Spike there; on it, to take it out") : tr("Plant the spike, on a bomb site"), ""});
+    float wide = 372;  // more in the languages that write more
+    for (const Line& l : lines)
+        wide = std::max(wide, 2 * kSides + kKeys + art.measure(HudArt::Regular, 14, l.does).x + (l.now.empty() ? 0 : 16 + art.measure(HudArt::Medium, 13, l.now).x));
     const float height = kHead + (s ? kGun : 0) + kRow * float(lines.size()) + 12, top = 540 - height / 2;
-    hud.drawFrame({kLeft, top}, {kWidth, height}, kGlass);
+    hud.drawFrame({kLeft, top}, {wide, height}, kGlass);
     float y = top + kHead / 2 + 2;
     beside(art, HudArt::Title, 30, {kLeft + kSides, y}, s ? loc::tr("BOT ") + std::to_string(selected_ + 1) : plan.defense ? loc::tr("DEFENSE EDITOR") : loc::tr("DRILL EDITOR"), s ? kMine : kText);
-    if (s && s->opens) beside(art, HudArt::Medium, 11, {kLeft + kWidth - kSides, y}, loc::tr("COMES OUT"), kOpens, true);
-    art.rect({kLeft + kSides, top + kHead - 4}, {kWidth - 2 * kSides, 1}, kText.faded(.25f));
+    if (s && s->opens) beside(art, HudArt::Medium, 11, {kLeft + wide - kSides, y}, loc::tr("COMES OUT"), kOpens, true);
+    art.rect({kLeft + kSides, top + kHead - 4}, {wide - 2 * kSides, 1}, kText.faded(.25f));
     y = top + kHead;
     if (s) {
         const HudImage* gun = s->gun < 0 ? nullptr : art.find(std::string("gun:") + gunName(BotGun(s->gun)));
         if (gun) {
-            const float k = std::min((kWidth - 2 * kSides) / gun->w, (kGun - 22) / gun->h);
-            art.image(gun, {kLeft + (kWidth - gun->w * k) / 2, y + (kGun - gun->h * k) / 2}, {gun->w * k, gun->h * k});
+            const float k = std::min((wide - 2 * kSides) / gun->w, (kGun - 22) / gun->h);
+            art.image(gun, {kLeft + (wide - gun->w * k) / 2, y + (kGun - gun->h * k) / 2}, {gun->w * k, gun->h * k});
         } else
-            art.centered(HudArt::Title, 30, {kLeft + kWidth / 2, y + kGun / 2}, loc::tr("ANY WEAPON"), kText.faded(.6f));
+            art.centered(HudArt::Title, 30, {kLeft + wide / 2, y + kGun / 2}, tr("ANY WEAPON"), kText.faded(.6f));
         y += kGun;
     }
     for (const Line& l : lines) {
         const float middle = y + kRow / 2;
         keyIcon::draw(art, l.key, {kLeft + kSides + (kKeys - 16 - keyIcon::width(art, l.key)) / 2, middle - keyIcon::kHeight / 2});
-        const float room = kWidth - 2 * kSides - kKeys - art.measure(HudArt::Medium, 13, l.now).x - 10;
+        const float room = wide - 2 * kSides - kKeys - art.measure(HudArt::Medium, 13, l.now).x - 10;
         beside(art, HudArt::Regular, 14, {kLeft + kSides + kKeys, middle}, shortened(art, HudArt::Regular, 14, l.does, room), kText);
-        beside(art, HudArt::Medium, 13, {kLeft + kWidth - kSides, middle}, l.now, kMine, true);
+        beside(art, HudArt::Medium, 13, {kLeft + wide - kSides, middle}, l.now, kMine, true);
         y += kRow;
     }
 }

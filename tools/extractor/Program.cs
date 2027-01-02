@@ -8,6 +8,7 @@ if (args.Length < 1) {
           weapons <data folder> <weapon>...              weapons and their skin lists
           skin <output.weapon> <chroma> <level>          one skin
           skins <output.skins> <weapon>                  skin list of a weapon
+          skin-text <data folder> <first weapon>         optional local Chinese labels and pinyin
           table <output.txt>                             stats of the weapons
           hands <data folder> [part of the name]         first person arms of the agents
           agents <data folder> [part of the name]        whole body of the agents, for the bots
@@ -18,6 +19,7 @@ if (args.Length < 1) {
           icons <data folder> [part of the name]         pictures of the skins, for the Collection
           bot <output.bot>                               the bot
           spike <output.spike>                           the spike and its defuser
+          deathmatch <output.dm>                         where people start in it, and the health packs
           abilities <agent> <output.abilities>           what is seen and heard of the abilities of an agent
           map <map code> <output.map>                    a map
           sky <output.map>                               the sky of Ascent and what is seen far away
@@ -87,6 +89,10 @@ if (args[0] == "spike") {
     new Weapon(p).Spike(args[1]);
     return Keep(args[1]);
 }
+if (args[0] == "deathmatch") {
+    new Weapon(p).Deathmatch(args[1]);
+    return Keep(args[1]);
+}
 if (args[0] == "abilities") {
     new Weapon(p).Abilities(args[1], args[2]);
     return Keep(args[2]);
@@ -95,6 +101,7 @@ if (args[0] == "impacts") {
     new Weapon(p).Impacts(args[1]);
     return Keep(args[1]);
 }
+if (args[0] == "skin-text") return Weapon.SkinText(p, args[1], args[2]);
 if (args[0] == "skins") new Weapon(p, args.ElementAtOrDefault(2) ?? "Vandal").Catalog(args[1]);
 if (args[0] == "skin") {
     Weapon.ConvertSkin(p, args[1], args[2], args[3]);

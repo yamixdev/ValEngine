@@ -1,7 +1,11 @@
 // Collision of the player capsule with triangles, using a grid on the XY plane.
 #pragma once
 #include <cstddef>
+#include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 struct Vec3 { float x = 0, y = 0, z = 0; };
@@ -12,6 +16,44 @@ inline float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 inline Vec3 cross(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 
 struct Box { Vec3 min, max; };
+
+// Oriented box that sends whoever enters it back to spawn (PlayerKillVolume).
+// axis[0..2] and offset map world space into the zone's normalized (-1, 1)^3 box.
+struct FallZone {
+    Vec3 axis[3]{};
+    Vec3 offset{2, 2, 2};
+    float minZ = 0;
+
+    static FallZone fromBox(const Box& b) {
+        FallZone z;
+        z.minZ = b.min.z;
+        const Vec3 c = (b.min + b.max) * .5f, h = (b.max - b.min) * .5f;
+        if (h.x <= 1e-4f || h.y <= 1e-4f || h.z <= 1e-4f) return z;
+        z.axis[0] = {1.f / h.x, 0, 0};
+        z.axis[1] = {0, 1.f / h.y, 0};
+        z.axis[2] = {0, 0, 1.f / h.z};
+        z.offset = {-c.x / h.x, -c.y / h.y, -c.z / h.z};
+        return z;
+    }
+
+    bool touches(const Vec3& feet, float height) const {
+        const float a[3]{dot(axis[0], feet) + offset.x, dot(axis[1], feet) + offset.y, dot(axis[2], feet) + offset.z};
+        const float d[3]{axis[0].z * height, axis[1].z * height, axis[2].z * height};
+        float t0 = 0, t1 = 1;
+        for (int i = 0; i < 3; i++) {
+            if (std::fabs(d[i]) < 1e-6f) {
+                if (a[i] <= -1.f || a[i] >= 1.f) return false;
+            } else {
+                float lo = (-1.f - a[i]) / d[i], hi = (1.f - a[i]) / d[i];
+                if (lo > hi) std::swap(lo, hi);
+                t0 = std::max(t0, lo);
+                t1 = std::min(t1, hi);
+                if (t0 >= t1) return false;
+            }
+        }
+        return true;
+    }
+};
 
 struct GroundContact {
     float background = 0;
@@ -39,6 +81,12 @@ struct Stretch {
     int part = -1;
 };
 
+// A triangle of glass, as it is drawn.
+struct Pane {
+    Vec3 a, b, c;
+    int surface = 0;
+};
+
 class World {
 public:
     void add(const Box& c, int who = 0, int surface = 0);
@@ -46,16 +94,33 @@ public:
     // part: which one of those that movePart moves; -1: it never does
     void add(const Vec3& a, const Vec3& b, const Vec3& c, int who = 0, int surface = 0, int part = -1);
     void expect(size_t more) { tri_.reserve(tri_.size() + more); }  // before adding many
+    // What a line down finds first, of the surfaces that have a type (MapCpu::steps). untyped: it only found ones that have none.
+    static constexpr int kUntyped = 255;
+    RayHit stepUnder(Vec3 from, Vec3 until, int untyped) const;
+    bool any() const { return !tri_.empty(); }
     void prepare();  // who: 0 blocks everything, 1 only the player (invisible wall), 2 only bullets and sight
     // call after the last add
     GroundContact deeper(Vec3 pes, float radius, float height) const;  // standing capsule
     // t from 0 to 1. Normal: what stops bullets and sight; withInvisible: what stops the player
     RayHit raycast(Vec3 from, Vec3 until, bool withInvisible = false) const;
-    void movePart(int part, float up, bool gone);  // up: from where its triangles were added
-    bool partOffset(int part, float& up) const {
+    void partReaches(int part, const Vec3& way);  // the farthest it goes, before prepare; up and down needs no warning
+    // by: from where its triangles were added, after turning (radians) around its hinge
+    void movePart(int part, const Vec3& by, bool gone, float turn = 0);
+    void partTurns(int part, const Vec3& hinge);  // it turns around the vertical line there, before prepare
+    // A few solids that come and go at any time, apart from the grid. corners: as add(Box) numbers them, x, then y, then z. who: as in add
+    void setLoose(int id, const std::array<Vec3, 8>& corners, int who, int surface = 0);
+    void dropLoose(int id);
+    size_t loose() const { return loose_.size(); }
+    // Existing vertical support API for cosmetic pieces and tests.
+    void movePart(int part, float up, bool gone) { movePart(part, Vec3{0, 0, up}, gone); }
+    struct PartPose {
+        Vec3 by, hinge;
+        float cos = 1, sin = 0;
+    };
+    bool partPose(int part, PartPose& pose) const {
         if (part < 0 || size_t(part) + 1 >= parts_.size()) return false;
         const auto& p = parts_[size_t(part) + 1];
-        up = p.up;
+        pose = {p.by, p.hinge, p.turns ? p.cos : 1.f, p.turns ? p.sin : 0.f};
         return !p.gone;
     }
     std::vector<Stretch> through(Vec3 from, Vec3 until) const;  // every solid that stops bullets, by the order of its start
@@ -63,6 +128,9 @@ public:
     struct Veil { Vec3 center; float radius = 0; };
     std::vector<Veil> veils;
     bool sees(Vec3 from, Vec3 until) const;
+    bool isOpen(Vec3 from, Vec3 until) const;  // the same without the smoke: no wall between, and the glass of one window is not one; two leave too little light
+    // Lets the sight through the triangles that are this glass; raycast and through still find them. Returns how many they are.
+    size_t clear(const std::vector<Pane>& panes);
     size_t triangles() const { return tri_.size(); }
 private:
 
@@ -72,22 +140,52 @@ private:
         unsigned char who;
         unsigned char surface;
         unsigned char part = 0;  // plus one
+        bool clear = false;  // glass one sees through
         uint32_t body = 0;  // triangles joined by their corners are one solid
     };
 
     struct Part {
-        float up = 0;
-        bool gone = false;
+        Vec3 by, reach, hinge;
+        bool gone = false, turns = false;
+        float cos = 1, sin = 0;
+        // from the map to where its triangles are, and back
+        Vec3 inwards(const Vec3& d) const { return turns ? Vec3{d.x * cos + d.y * sin, d.y * cos - d.x * sin, d.z} : d; }
+        Vec3 outwards(const Vec3& d) const { return turns ? Vec3{d.x * cos - d.y * sin, d.y * cos + d.x * sin, d.z} : d; }
+        Vec3 inside(const Vec3& p) const { return turns ? inwards(p - by - hinge) + hinge : p - by; }
+        Vec3 outside(const Vec3& p) const { return turns ? outwards(p - hinge) + hinge + by : p + by; }
     };
+
+    struct Loose {
+        int id = 0;
+        Box around;
+        std::vector<Tri> tri;
+    };
+    static Tri triangle(const Vec3& a, const Vec3& b, const Vec3& c, int who, int surface, int part);
 
     void joinBodies();
     template <class Visit> void along(const Vec3& from, const Vec3& d, bool withInvisible, float& until, Visit visit) const;
 
     static constexpr float kCell = 200;
     int cell(float v, float base, int n) const;
+    // A triangle as a cell sees it: where it is, rounded outwards to whole centimeters, from the corner of the cell. Most of what is in
+    // a cell is left out by this alone, without reading the triangle, which is far in the memory.
+    struct Item {
+        uint32_t tri;
+        int16_t low, high;
+        uint8_t x0, x1, y0, y1;
+    };
+    struct Around {
+        int low, high, x0, x1, y0, y1;
+        bool meets(const Item& i) const {
+            return i.low <= high && i.high >= low && i.x0 <= x1 && i.x1 >= x0 && i.y0 <= y1 && i.y1 >= y0;
+        }
+    };
+    Around around(int x, int y, const Vec3& min, const Vec3& max) const;  // in the cell x, y
     std::vector<Tri> tri_;
+    std::vector<Loose> loose_;
     std::vector<Part> parts_{1};  // the first is what never moves
-    std::vector<uint32_t> start_, items_;
+    std::vector<uint32_t> start_;
+    std::vector<Item> items_;
     float x0_ = 0, y0_ = 0;
     int nx_ = 0, ny_ = 0;
 };

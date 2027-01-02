@@ -62,6 +62,17 @@ int main() {
     const auto fifth = n.kill(left(-1));
     verifies("without rounds, the fifth is an ace of the agent", first(fifth, false) == "ace" && first(fifth, true).empty());
     verifies("and the count goes on", first(n.kill(left(-1)), true).empty());
+    const auto timed = [&](int streak) {
+        KillFacts k = left(-1);
+        k.streak = streak;
+        return first(n.kill(k), false);
+    };
+    n.start(false, 0);
+    for (int i = 0; i < 4; i++) timed(1);
+    verifies("the fifth kill of a life is no ace with the streak lost", timed(1) != "ace");
+    for (int i = 2; i < 5; i++) timed(i);
+    verifies("   it is with five in a row", timed(5) == "ace");
+    verifies("   and not at the tenth", timed(8) != "triple" && timed(10) != "ace");
     std::set<std::string> about;
     for (int i = 0; i < 60; i++) {
         n.start(false, 0);

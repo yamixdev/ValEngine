@@ -1,6 +1,7 @@
 // The drills made in the editor: their list in the menu, going in and out of one, and the frame of the editor.
 #include "app/app.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include "app/menu/play_layout.h"
 #include "game/drills/drill_code.h"
 #include "game/modes/ranks.h"
@@ -24,6 +25,9 @@ void App::changeMatch(const DrillPlan* plan) {
         level.start.pos = plan->start + Vec3{0, 0, 1};
         level.startYaw = plan->yaw;
         drillTitle = plan->fullTitle();
+    } else if (deathmatch()) {
+        level.drill = Deathmatch::place();  // where one starts is for each match to say
+        drillTitle = tr("Deathmatch");
     } else {
         level.drill.reset();
         level.start = drillHome->first;
@@ -83,6 +87,7 @@ void App::editDrill(const std::filesystem::path& file, std::optional<bool> defen
     bots.pilot = nullptr;
     drill.reset();
     editor = std::make_unique<DrillEditor>(plan, file);
+    editor->map = &level.map;
     changeMatch(&plan);
     // stays where the player was looking from
     editor->eye = test.hasCamera ? test.camera.eye : eye;
@@ -123,7 +128,7 @@ const DrillPlan* App::importDrill() {
     std::error_code e;
     if (!copied || !*copied) why = loc::tr("Copy a drill code first: it is taken from the clipboard.");
     else if (readDrillCode(copied, importedDrill, why)) {
-        const std::string place = mapTitle({importedDrill.map.begin(), importedDrill.map.end()}), code = writeDrillCode(importedDrill);
+        const std::string place = tr(mapTitle({importedDrill.map.begin(), importedDrill.map.end()})), code = writeDrillCode(importedDrill);
         for (const SavedDrill& d : savedDrills(drillsFolder(), importedDrill.map))
             if (DrillPlan had; loadPlan(had, d.file) && writeDrillCode(had) == code) {
                 tellOfDrills(loc::tr("You already have \"") + d.title + loc::tr("\", in ") + place + ".");
@@ -187,14 +192,18 @@ void App::editorFrame() {
 // What whoever plays chooses, in any drill.
 void App::drillRows() {
     std::vector<std::string> ranks;
-    for (const RankSkill& r : kRanks) ranks.push_back(loc::tr(r.name));
-    int rank = int(settings.botsRank), ammo = int(settings.drillAmmo);
-    if (kit.dropdown(loc::tr("Difficulty of the Bots"), rank, ranks)) settings.botsRank = float(rank);
-    if (kit.dropdown(loc::tr("Ammo"), ammo, {loc::tr("Endless magazine"), loc::tr("Endless, with reloading"), loc::tr("As in a match")})) settings.drillAmmo = float(ammo);
+    for (const RankSkill& r : kRanks) ranks.push_back(tr(r.name));
+    int rank = int(settings.botsRank), ammo = int(settings.drillAmmo), heal = int(settings.healOnKill);
+    if (kit.dropdown(tr("Difficulty of the Bots"), rank, ranks)) settings.botsRank = float(rank);
+    if (kit.dropdown(tr("Ammo"), ammo, {tr("Endless magazine"), tr("Endless, with reloading"), tr("As in a match")})) settings.drillAmmo = float(ammo);
+    if (kit.dropdown(tr("Heal on Kill"), heal, {tr("By mode"), tr("On"), tr("Off")},
+            tr("By mode: defense drills heal on each kill and attack drills do not.")))
+        settings.healOnKill = float(heal);
     abilityRow();
-    kit.onOff(loc::tr("Bots Shoot Back"), settings.botsShoot);
-    kit.onOff(loc::tr("Armor"), settings.botsArmor);
-    kit.onOff(loc::tr("Show Hitboxes"), settings.botsHitboxes);
+    kit.onOff(tr("Bots Shoot Back"), settings.botsShoot);
+    kit.onOff(tr("Armor"), settings.botsArmor);
+    kit.onOff(tr("Headshot Only"), settings.headshotOnly, tr("Only headshots deal damage to bots."));
+    kit.onOff(tr("Show Hitboxes"), settings.botsHitboxes);
 }
 
 // What is being made in the editor.
@@ -237,6 +246,7 @@ void App::planRows() {
         if (kit.slider(loc::tr("Places With a Bot Each Round: At Most"), plan.many, 5, 100, nullptr, nullptr, "%")) plan.few = std::min(plan.few, plan.many);
         changed |= kit.settled();
         if (!plan.spike) {
+            changed |= kit.onOff(tr("Bots Stand Still"), plan.still);
             kit.slider(loc::tr("Time"), plan.seconds, 0, 180, nullptr, loc::tr("No limit"), loc::tr(" s"));
             changed |= kit.settled();
         }
@@ -282,7 +292,7 @@ void App::drillsPage() {
         if (drillNoticeShows()) kit.sideText(drillNotice);
         return planRows();
     }
-    if (drill) {
+    if (drill && !deathmatch()) {
         if (kit.side(loc::tr("EDIT THIS DRILL"))) return editDrill(drillFile, !drill->attacks());
         if (kit.side(loc::tr("COPY DRILL CODE"))) shareDrill(drillFile);
         if (kit.side(loc::tr("LEAVE THE DRILL"))) {

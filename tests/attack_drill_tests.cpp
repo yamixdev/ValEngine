@@ -1,5 +1,6 @@
 #include "game/drills/attack_drill.h"
 #include "game/modes/ranks.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -356,7 +357,7 @@ int main() {
         one.spots[0].gun = 13;
         one.few = one.many = 100;
         one.seconds = 0;
-        const WallRules soft{{.8f}, {{0, 1}, {100, 0}}};
+        const WallRules soft{{.8f}, {{0.f, 1.f}, {100.f, 0.f}}};
         int blind[2]{}, through = 0, never = 0;
         float longest = 0;
         for (int crosses = 0; crosses < 2; crosses++)
@@ -392,21 +393,21 @@ int main() {
 
     // one of them dies: the others know from where, and do something about it
     {
-        DrillPlan two = p;
-        two.spots = {p.spots[4], p.spots[4]};
-        two.spots[0].pos = {2000, 300, 1};
-        two.spots[1].pos = {1600, 600, 1};
-        two.spots[0].yaw = two.spots[1].yaw = 1.5f;
-        for (DrillSpot& s : two.spots) s.gun = 13;
-        two.few = two.many = 100;
-        two.seconds = 0;
+        DrillPlan pairPlan = p;
+        pairPlan.spots = {p.spots[4], p.spots[4]};
+        pairPlan.spots[0].pos = {2000, 300, 1};
+        pairPlan.spots[1].pos = {1600, 600, 1};
+        pairPlan.spots[0].yaw = pairPlan.spots[1].yaw = 1.5f;
+        for (DrillSpot& s : pairPlan.spots) s.gun = 13;
+        pairPlan.few = pairPlan.many = 100;
+        pairPlan.seconds = 0;
         // the player is past the end of the wall, seen by the first one only
         const Vec3 killer{1000, -500, 1};
         int looks = 0, leaves = 0, told = 0, still = 0;
         constexpr int kTimes = 40;
         for (unsigned k = 1; k <= kTimes; k++)
             for (const bool dies : {true, false}) {
-                Match g(two, m, k);
+                Match g(pairPlan, m, k);
                 g.rules.shootBack = true;
                 g.player.pos = {-3000, 3000, -2000};
                 g.run(4);
@@ -601,6 +602,36 @@ int main() {
         verifies("with no time left nobody goes, and it explodes", float(k.drill.end() == AttackDrill::End::Exploded && k.drill.score()->first == 1), 1, 1);
         k.run(6.5f);
         verifies("   and starts again", float(k.drill.over()), 1, 1);
+    }
+
+    // Running and shooting around them: with "still" nobody leaves the mark, and they shoot all the same.
+    for (const bool still : {false, true}) {
+        DrillPlan calm = p;
+        calm.spike.reset();
+        calm.defense = false;
+        calm.seconds = 0;
+        calm.few = calm.many = 100;
+        calm.still = still;
+        for (DrillSpot& spot : calm.spots) spot.opens.reset();
+        int left = 0, shots = 0;
+        for (unsigned seed = 1; seed <= 12; seed++) {
+            Match t(calm, m, seed);
+            t.run(4);
+            std::vector<Vec3> at;
+            for (const Bot& b : t.bots.list) at.push_back(b.j.pos);
+            std::vector<float> far(at.size());
+            for (int k = 0; k < 20; k++) {
+                t.player.vel = {0, k % 2 ? 500.f : -500.f, 0};
+                t.player.pos.y += k % 2 ? 250.f : -250.f;
+                if (k % 3 == 0) t.drill.heard(t.player.pos);
+                t.run(.5f);
+                for (size_t i = 0; i < at.size(); i++) far[i] = std::max(far[i], std::hypot(t.bots.list[i].j.pos.x - at[i].x, t.bots.list[i].j.pos.y - at[i].y));
+            }
+            left += int(std::count_if(far.begin(), far.end(), [](float d) { return d > 5; }));
+            shots += t.shots;
+        }
+        verifies(still ? "standing still, nobody leaves the mark" : "free to move, many leave their marks", float(left), still ? 0.f : 10.f, still ? 0.f : 1e6f);
+        verifies("   and they shoot", float(shots), 20, 1e6f);
     }
 
     std::printf("%d failure(s)\n", failures);

@@ -30,6 +30,7 @@ struct KillFacts {
     bool skinSpeaks = false;  // the weapon has a voice of its own, which replaces the one of the agent
     float life = 100;  // of the player
     int left = -1;  // enemies of the round; negative: no rounds
+    int streak = 0;  // kills in a row, when the mode counts them by time; 0: the ones of this life count
     bool wins = true;  // with nobody left the round is won; not with a spike still to defuse
 };
 
@@ -42,7 +43,7 @@ public:
     Lines defuse(float left);  // the player begins to defuse it; left: seconds until it explodes
     Lines wonBySpike(bool defused, int left);  // the player defused it, or theirs exploded; left: enemies still alive
     Lines kill(const KillFacts& k);
-    // Once per frame while the round runs. clock: seconds left, when there is a limit.
+    // Once per frame while the round runs. clock: seconds left, when time ends the round: with the spike planted, it does not.
     Lines step(float dt, int left, std::optional<float> clock);
     Lines hurt(float damage);  // the player, and stays alive
     Lines died();

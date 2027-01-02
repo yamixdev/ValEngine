@@ -277,7 +277,8 @@ void Weapon::applySway(float dt, float yaw, float tilt, bool onGround) {
         lower = std::max(0.f, t * t * (3 - 2 * t) + t * t * (t - 1) * kArrives * (1 - kFrom) - turnsOff(12)) * (n.zoom.empty() ? .8f : 1.f),
         now[4] = {vx * strength, vy * strength, vy * (vy >= 0 ? 1.6f : 2.f) * strength, lower};
     // straight from the velocity, with no smoothing: what makes the weapon swing when changing sides
-    std::copy(std::begin(now), std::end(now), incl_);
+    // Only guns have it (GetProceduralMovementValues asks for Gun_C): with a knife, the hand left its effects behind.
+    for (size_t i = 0; i < std::size(now); i++) incl_[i] = n.knife.exists ? 0 : now[i];
     if (inAir_ != !onGround) {
         inAir_ = !onGround;
         if (inAir_) tAir_ = 0;
@@ -627,7 +628,7 @@ std::vector<Bone> Weapon::core(int im, bool noShot, const Anim*& shot) const {
     if (noShot) shot = nullptr;
     // Our choice: a shot fired before aiming loses strength as the sight opens, so the sight reaches the center steady.
     const WeaponInfo* which = findWeapon(item_->name);
-    const bool needs = which && which->closes > 0;
+    const bool needs = which && which->closes;
     // back to the sight after the shot, the bolt still moves; without losing strength it pulled the scope off center
     const float stays = needs ? 1 - mv : im || armShot_ == names::kShootAiming ? 1.f : 1 - mv;
     if (shot && !shot->additive && action_.empty())
@@ -670,7 +671,7 @@ std::vector<Bone> Weapon::layer(int im, bool noShot) const {
     const Model& m = model(im ? 1 : 0);
     const float mv = view_, tt = im ? tShot_ : tArmShot_;
     const WeaponInfo* which = findWeapon(item_->name);
-    const bool needs = which && which->closes > 0;
+    const bool needs = which && which->closes;
     // back to the sight after the shot, the bolt still moves; without losing strength it pulled the scope off center
     const float stays = needs ? 1 - mv : im || armShot_ == names::kShootAiming ? 1.f : 1 - mv;
     std::vector<Bone> clean;

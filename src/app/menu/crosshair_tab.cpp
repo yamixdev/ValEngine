@@ -1,12 +1,12 @@
 // The crosshair, with every option of the game: the preview, the profiles and the lines.
 #include "app/app.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include "app/locale_diagnostic.h"
 #include "app/crosshair_view.h"
 #include "app/menu/profile_name_edit.h"
 #include <algorithm>
 #include <cmath>
-#include <cstdio>
 
 namespace {
     void colorRows(MenuKit& kit, const char* name, int& color, unsigned& rgba, bool& own) {
@@ -28,30 +28,31 @@ namespace {
     void real(MenuKit& kit, const char* name, float& v, float most) { kit.slider(name, v, 0, most, 3); }
 
     // Inner or outer lines.
-    void lineRows(MenuKit& kit, const std::string& which, CrosshairLines& l, int longest, int farthest) {
-        const auto name = [&](const char* what) { return which + what; };
-        std::string title = which + " Lines";
-        for (char& c : title) c = char(std::toupper(static_cast<unsigned char>(c)));
-        kit.section(loc::tr(title.c_str()));
-        ImGui::PushID(which.c_str());
-        kit.onOff(loc::tr(("Show " + which + " Lines").c_str()), l.shows);
+    void lineRows(MenuKit& kit, const char* which, CrosshairLines& l, int longest, int farthest) {
+        const std::string side = tr(which);
+        // Use the source field as the widget ID even if two translations happen to match.
+        const auto name = [&](const char* key) { return side + tr(key) + "###" + key; };
+        const auto lines = side + tr(" Lines");
+        kit.section(upperCase(lines).c_str());
+        ImGui::PushID(which);
+        kit.onOff((tr("Show ") + lines).c_str(), l.shows);
         if (l.shows) {
-            real(kit, loc::tr(name(" Line Opacity").c_str()), l.opacity, 1);
-            whole(kit, loc::tr(name(" Line Length").c_str()), l.length, 0, longest);
-            if (kit.onOff(loc::tr("Independent Vertical Length"), l.separate)) l.vertical = l.length;
+            real(kit, name(" Line Opacity").c_str(), l.opacity, 1);
+            whole(kit, name(" Line Length").c_str(), l.length, 0, longest);
+            if (kit.onOff(tr("Independent Vertical Length"), l.separate)) l.vertical = l.length;
             kit.inside(true);
-            if (l.separate) whole(kit, loc::tr(name(" Line Length (Vertical)").c_str()), l.vertical, 0, 20);
+            if (l.separate) whole(kit, name(" Line Length (Vertical)").c_str(), l.vertical, 0, 20);
             else l.vertical = l.length;
             kit.inside(false);
-            whole(kit, loc::tr(name(" Line Thickness").c_str()), l.thickness, 0, 10);
-            whole(kit, loc::tr(name(" Line Offset").c_str()), l.offset, 0, farthest);
-            kit.onOff(loc::tr("Movement Error"), l.movement);
+            whole(kit, name(" Line Thickness").c_str(), l.thickness, 0, 10);
+            whole(kit, name(" Line Offset").c_str(), l.offset, 0, farthest);
+            kit.onOff(tr("Movement Error"), l.movement);
             kit.inside(true);
-            if (l.movement) real(kit, loc::tr("Movement Error Multiplier"), l.movementScale, 3);
+            if (l.movement) real(kit, tr("Movement Error Multiplier"), l.movementScale, 3);
             kit.inside(false);
-            kit.onOff(loc::tr("Firing Error"), l.shot);
+            kit.onOff(tr("Firing Error"), l.shot);
             kit.inside(true);
-            if (l.shot) real(kit, loc::tr("Firing Error Multiplier"), l.firingScale, 3);
+            if (l.shot) real(kit, tr("Firing Error Multiplier"), l.firingScale, 3);
             kit.inside(false);
         }
         ImGui::PopID();
@@ -178,7 +179,7 @@ void App::crosshairProfiles() {
     }
     if (kit.side(loc::tr("COPY PROFILE CODE"))) {
         ImGui::SetClipboardText(writeCode(now).c_str());
-        crosshairNotice = "Profile code copied to the clipboard.";
+        crosshairNotice = tr("Profile code copied to the clipboard.");
     }
     if (kit.side(loc::tr("IMPORT PROFILE CODE"))) {
         const char* copied = ImGui::GetClipboardText();
@@ -187,7 +188,7 @@ void App::crosshairProfiles() {
         if (!fits) crosshairNotice = "You have reached the maximum number of profiles.";
         else if (!copied || !*copied) crosshairNotice = "Copy a profile code first: it is taken from the clipboard.";
         else if (parseCode(copied, fresh, crosshairNotice)) {
-            crosshairNotice = "Profile imported.";
+            crosshairNotice = tr("Profile imported.");
             return add(std::move(fresh));
         }
     }

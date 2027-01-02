@@ -14,25 +14,25 @@ float headLevel(const World& world, const Vec3& eyes, float yaw) {
     float pitch = 0;
     for (float d = kFrom; d <= kUntil; d += kEach) {
         const Vec3 over = eyes + ahead * d;
-        if (world.raycast(eyes, over).found) break;
+        if (!world.isOpen(eyes, over)) break;
         const RayHit ground = world.raycast(over, over - Vec3{0, 0, kBelow});
         if (!ground.found) continue;
         const Vec3 head = over + Vec3{0, 0, Instincts::kEyes - kBelow * ground.t};
-        if (!world.raycast(eyes, head).found) pitch = std::atan2(head.z - eyes.z, d);
+        if (world.isOpen(eyes, head)) pitch = std::atan2(head.z - eyes.z, d);
     }
     return pitch;
 }
 
 std::optional<Vec3> comesOut(const World& world, const Vec3& eyes, const Vec3& heard) {
     constexpr float kEach = 60, kMost = 480;
-    if (!world.raycast(eyes, heard).found) return heard;
+    if (world.isOpen(eyes, heard)) return heard;
     const float g = std::atan2(heard.y - eyes.y, heard.x - eyes.x);
     const Vec3 right{-std::sin(g), std::cos(g), 0};
     for (float off = kEach; off <= kMost; off += kEach)
         for (float side : {1.f, -1.f}) {
             const Vec3 p = heard + right * (off * side);
             // somewhere it can walk to from there, not on the other side of a wall
-            if (!world.raycast(eyes, p).found && !world.raycast(heard, p, true).found) return p;
+            if (world.isOpen(eyes, p) && !world.raycast(heard, p, true).found) return p;
         }
     return {};
 }
@@ -71,7 +71,7 @@ std::optional<Vec3> Instincts::opening(const Awareness& mind, const Vec3& eyes, 
     const auto side = [&](const Vec3& p) { return std::atan2(p.y - eyes.y, p.x - eyes.x); };
     const auto apart = [](float a, float b) { return std::fabs(std::remainder(a - b, 6.2831853f)); };
     for (int i : mind.ways().route(place_, mind.ways().nearest(eyes - up), kFar))
-        if (const Vec3 p = mind.ways().at(i) + up; away(p - eyes) > 200 && apart(side(p), side(at)) < kWide && !world.raycast(eyes, p).found) return p;
+        if (const Vec3 p = mind.ways().at(i) + up; away(p - eyes) > 200 && apart(side(p), side(at)) < kWide && world.isOpen(eyes, p)) return p;
     if (apart(side(at), yaw) < kView) return {};
     return towards(world, eyes, at);
 }

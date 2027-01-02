@@ -1,6 +1,7 @@
 // The abilities between the life and the ammo: Widget_Abilities, with one Widget_Ability_Standard for each.
 #include "app/game_hud/game_hud.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include "app/game_hud/key_icon.h"
 #include "game/settings/keys.h"
 #include <algorithm>

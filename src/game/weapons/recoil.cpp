@@ -3,7 +3,7 @@
 #include <cmath>
 
 namespace {
-    enum { Walking, Running, InAir, Crouched };  // EAresStabilityType: Walking, Running, Jumping, Crouching
+    enum { Walking, Running, InAir, Crouched, OnRope };  // EAresStabilityType: Walking, Running, Jumping, Crouching, OnAscender
     constexpr float kSmooth = .2f;  // our choice: how long it takes to fade what the file says vanishes at once
     constexpr float kRunMemory = .04f;  // whoever stopped running still counts as running for 40 ms
 
@@ -13,7 +13,10 @@ namespace {
             ? (x < .5f ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x)) : x;
     }
 
-    float movementError(const Stability& s, const ShotState& e, size_t i) { return curveValue(s.movement[i], e.speed); }
+    float movementError(const Stability& s, const ShotState& e, size_t i) {
+        const size_t own = e.onRope && !s.movement[OnRope].empty() ? size_t(OnRope) : i;
+        return curveValue(s.movement[own], e.speed);
+    }
 
     // Crouched and walking, the multiplier goes from the crouched one to the walking one.
     float ofState(const Fit4& a, size_t i, float v) {
@@ -29,6 +32,7 @@ namespace {
 }
 
 size_t Recoil::state(const Stability& s, const ShotState& e) const {
+    if (e.onRope && !s.movement[OnRope].empty()) return Walking;  // the multipliers of both are the same
     if (!e.onGround) return InAir;
     if (e.crouched) return Crouched;
     const Curve& c = s.movement[Running];
@@ -183,7 +187,7 @@ float Recoil::sightKick() const {
     return shown().sight * k + (rises ? sightFrom_ * (1 - k) : 0);
 }
 
-std::vector<Deviation> Recoil::fire(const ShotState& e, bool alt, float lag) {
+std::vector<Deviation> Recoil::fire(const ShotState& e, bool alt, float lag, std::array<float, 3>* shotError) {
     std::uniform_real_distribution<float> u(0, 1);
     const Deviation previousCam = rawCamera(), previousWeapon = rawWeapon();
     sightFrom_ = sightKick();
@@ -206,6 +210,10 @@ std::vector<Deviation> Recoil::fire(const ShotState& e, bool alt, float lag) {
     }
     const Deviation base = recoil(e, alt);
     const float cone = error(e, alt);
+    if (shotError) {
+        const float mov = std::max(m.moveError, movementError(s, e, i));
+        *shotError = {std::max(0.f, cone - mov), mov, cone};
+    }
     std::vector<Deviation> bullets(size_t((alt ? n_->alt : n_->shot).pellets), base);
     for (Deviation& d : bullets) {
         const float r = cone * std::pow(u(rng_), s.power[i]), a = u(rng_) * 6.2831853f;
@@ -234,7 +242,7 @@ std::vector<Deviation> Recoil::fire(const ShotState& e, bool alt, float lag) {
 
 void Recoil::step(float dt, const ShotState& e) {
     sinceGround_ = inAir_ && e.onGround ? 0 : sinceGround_ + dt;
-    inAir_ = !e.onGround;
+    inAir_ = !e.onGround && !e.onRope;
     const Curve& runs = n_->released.movement[Running];
     sinceRun_ = e.onGround && !e.crouched && e.speed >= (runs.empty() ? .601f : runs[1]) ? 0 : sinceRun_ + dt;
     camRest_.t += dt;

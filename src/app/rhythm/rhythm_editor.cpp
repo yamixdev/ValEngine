@@ -1,5 +1,6 @@
 #include "app/rhythm/rhythm_editor.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include "app/locale_diagnostic.h"
 #include <algorithm>
 #include <chrono>

@@ -1,6 +1,7 @@
 // What is seen while a place opens, with the layout of the game's own (MapIntroV3): its picture, its name and what will be played there.
 #include "app/app.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include <imgui_impl_dx11.h>
 #include <algorithm>
 #include <cctype>
@@ -18,6 +19,11 @@ void App::prepareLoadingPicture() {
         if (level.isSkinsRange) loadingTitle = loc::tr("SKINS RANGE");
         if (level.name == L"Rhythm") loadingTitle = loc::tr("RHYTHM");
         if (options.plan) loadingSubtitle = options.plan->fullTitle();
+        else if (!options.drill.empty()) {
+            DrillPlan plan;
+            if (loadPlan(plan, options.drill)) loadingSubtitle = plan.fullTitle();
+        }
+        if (options.deathmatch) loadingSubtitle = tr("Deathmatch");
     }
 }
 

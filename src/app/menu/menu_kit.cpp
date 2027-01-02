@@ -1,11 +1,14 @@
 #include "app/menu/menu_kit.h"
 #include "app/locale.h"
+#include "app/hud_style.h"
+#include "game/ui/language.h"
 #include "engine/core/utf8.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <imgui_internal.h>
 #include <utility>
 
 namespace {
@@ -179,8 +182,7 @@ void MenuKit::middle(HudArt::Face face, float points, ImVec2 at, const std::stri
 float MenuKit::paragraph(HudArt::Face face, float points, ImVec2 at, float wide, const std::string& text, const HudColor& color) {
     ImFont* font = art.font(face);
     const float size = art.letterHeight(face, points) * art.unit(), wrap = wide * art.unit();
-    art.list()->AddText(font, size, pixels(at), color.packed(), text.c_str(), nullptr, wrap);
-    return font->CalcTextSizeA(size, 1e5f, wrap, text.c_str()).y / art.unit();
+    return hud::paragraph(art.list(), font, size, pixels(at), wrap, text, color.packed()) / art.unit();
 }
 
 std::string MenuKit::shortened(HudArt::Face face, float points, std::string text, float wide) const {
@@ -747,7 +749,7 @@ bool MenuKit::choice(const char* id, ImVec2 at, ImVec2 size, int& current, const
     ImGui::SetNextWindowSize(pixels({size.x, tall}));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2{0, 0});
     ImGui::PushStyleColor(ImGuiCol_PopupBg, hex(0x2A333C, .98f).packed());
-    if (ImGui::BeginPopup("options", ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar)) {
+    if (ImGui::BeginPopup("options", ImGuiWindowFlags_NoMove)) {
         ImDrawList* before = ImGui::GetWindowDrawList();
         art.onto(before);
         const float top = y - ImGui::GetScrollY() / art.unit();

@@ -32,7 +32,8 @@ public:
     };
     std::vector<Line> said;  // whoever reads them empties the list
 
-    void draw(Renderer& v, const Frame& f, const AbilityKit& kit, const Vec3& feet);  // in the world
+    void drawSolid(Renderer& v, const Frame& f);  // what flies in the world: first, before the glass of the map
+    void draw(Renderer& v, const Frame& f, const AbilityKit& kit, const Vec3& feet);  // the rest of what is in the world
     // pace: the share of the speed of how the player moves; walks: slowly or crouched
     void drawHands(Renderer& v, const Frame& f, const Hands& hands, const AbilityKit& kit, float pace, bool walks, bool onGround);
     void drawOver(Renderer& v, const Frame& f);  // on the eyes of the player, over the hands
@@ -46,6 +47,7 @@ private:
     void shape(const AbilityKit& kit, Sound& sound);
     void turnOff(const std::string& name, int id);
     void frame(Renderer& v, const Frame& f, const Camera& lens, float fov);
+    void drawFlights(ID3D11DeviceContext* x, bool translucent);
     bool fog(Renderer& v, const Frame& f, const AbilityKit& kit);
     std::shared_ptr<Data> data_;
     Painter pi_;

@@ -54,7 +54,7 @@ int main() {
     CHECK(loadSettings(settings, file) && settings.language == P::Russian && loc::readPreference(file) == P::Russian);
     { std::ofstream out(file); out << "sens=0.25\nlanguage=xx\n"; }
     CHECK(loadSettings(settings, file) && settings.sens == .25f && settings.language == P::System);
-    for (P selected : {P::Russian, P::English, P::System}) {
+    for (P selected : {P::Russian, P::English, P::System, P::Chinese, P::Portuguese, P::Spanish, P::French}) {
         settings.language = selected;
         settings.crosshairs[0].name = "Ёжик";
         CHECK(saveSettings(settings, file));
@@ -62,6 +62,15 @@ int main() {
         Settings reopened;
         CHECK(loadSettings(reopened, file) && reopened.language == selected && reopened.crosshairs[0].name == "Ёжик");
     }
+    { std::ofstream out(file); out << "language=2\nsound_effects_volume=0.25\nvoice_over_volume=0.4\nui_volume=0.3\nhrtf=1\n"; }
+    Settings upstream;
+    CHECK(loadSettings(upstream, file) && upstream.language == P::Chinese);
+    CHECK(upstream.effectsVolume == .25f && upstream.voiceVolume == .4f && upstream.uiVolume == .3f && upstream.hrtf == 1);
+    CHECK(loc::readPreference(file) == P::Chinese);
+    loc::apply(P::Chinese, true);
+    CHECK(loc::tr("GENERAL") == ::tr("GENERAL") && std::string_view(::tr("GENERAL")) == "常规");
+    loc::apply(P::Russian, false);
+    CHECK(loc::tr("Language") == ::tr("Language") && std::string_view(::tr("Language")) == "Язык");
     DrillPlan p, q;
     p.map = "Ascent"; p.title = "Ёжик у выхода"; p.spots.emplace_back();
     const auto drill = root / L"Проверка.drill";

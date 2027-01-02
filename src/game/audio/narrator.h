@@ -23,7 +23,7 @@ public:
     // A line of the skin of the weapon or of an ability, by the same mouth and the same rules as those of the agent. The pointer keeps its sound.
     // waits: for the announcer to finish; delay and patience as in VoiceLine.
     void speak(Sound& sound, std::shared_ptr<SoundEvent> line, int priority, bool waits, float delay = 0, float patience = 0);
-    void deathOf(Sound& sound, const std::string& agent, float dist, float side);
+    void deathOf(Sound& sound, const std::string& agent, float dist, const Direction& toward);
     void silence(Sound& sound);
 
     std::string played;  // what was said, while a test keeps it

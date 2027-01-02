@@ -52,7 +52,7 @@ jobs:
           clang++-22 --version
           flags=(-std=c++20 -Isrc -g -O1 -fno-omit-frame-pointer -pthread -fsanitize=thread)
           clang++-22 "${flags[@]}" tests/skin_collection_tests.cpp -o skin_collection
-          clang++-22 "${flags[@]}" tests/load_ownership_tests.cpp src/engine/physics/collision.cpp src/game/maps/{ways,map_parts}.cpp -o load_ownership
+          clang++-22 "${flags[@]}" tests/load_ownership_tests.cpp src/engine/physics/{collision,rope}.cpp src/game/maps/{ways,map_parts,portals}.cpp -o load_ownership
           timeout 60s ./skin_collection
           timeout 60s ./load_ownership
 
@@ -75,7 +75,7 @@ jobs:
           flags=(-std=c++20 -Isrc -pthread -fsyntax-only -Werror=unknown-warning-option
                  -Wlifetime-safety -Werror=dangling -Werror=return-stack-address)
           clang++-23 "${flags[@]}" -Werror=lifetime-safety \
-            src/game/maps/{ways,map_parts}.cpp src/engine/assets/puddles.cpp src/engine/render/occlusion.cpp \
+            src/game/maps/{ways,map_parts}.cpp src/engine/assets/panes.cpp src/engine/render/occlusion.cpp \
             tests/{skin_collection,frame_timing,key_poll,scene_cache,viewmodel_scratch}_tests.cpp
           # Clang 23 confuses references to vectors with references to their elements
           # after push_back/resize. Keep strict diagnostics visible on these two TUs.

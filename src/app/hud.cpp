@@ -1,6 +1,7 @@
 // What is drawn over the image while playing: crosshair, HUD of the game, bots' hitboxes and scoreboard. The look is in hud_style.h.
 #include "app/app.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include <cstdlib>
 #include "app/crosshair_view.h"
 #include "app/hud_style.h"
@@ -25,10 +26,11 @@ void App::drawHud() {
         }
         return;
     }
-    if (settings.showCrosshair > 0 && !bots.fallen) hudCrosshair();
-    if (settings.showHud <= 0) {
+    if (settings.showCrosshair > 0 && !bots.fallen && !mods.grabs && !mods.view && !(mods.rules[RuleNoCrosshair] > 0)) hudCrosshair();
+    if (settings.showHud <= 0 || mods.rules[RuleNoHud] > 0) {
         if (gameHud.art.ready()) {
             gameHud.begin(screenSize(), time);
+            if (settings.showHud > 0) drawMods();
             hudChat();
         }
         return;
@@ -37,14 +39,16 @@ void App::drawHud() {
     if (gameHud.art.ready()) {
         gameHud.begin(screenSize(), time);
         if (const float dark = darkness(); dark > 0) gameHud.art.rect({0, 0}, {gameHud.art.width(), 1080}, {0, 0, 0, dark});
+        if (!rhythm && settings.shootingError >= 2) gameHud.drawShootingError(shotErrors);  // behind the killfeed, as in the game
         if (!rhythm) hudGame();
         hudTop();
         gameHud.drawVersion(options.version);
         hudChat();
         if (valid[ActScoreboard]) hudBoard();
+        drawMods();
     }
     if (botsActive() && settings.botsHitboxes > 0) hudHitboxes();
-    if (settings.showHud > 0 && settings.showInfo > 0) hudInfo();
+    if (settings.showHud > 0 && (settings.showInfo > 0 || showsShotText())) hudInfo();
 }
 
 // How narrow what is drawn on the screen has to be, to have the shape of the world when the window stretches it.
@@ -81,14 +85,14 @@ void App::hudCrosshair() {
 
 std::string App::nameOf(const std::string& file) const {
     for (const Agent& a : agents)
-        if (a.file == file) return a.name;
+        if (a.file == file) return tr(a.name);
     return file;
 }
 
 GameHud::Fighter App::fighter(int agent) const {
-    if (agent < 0) return {"Me", agentInUse, true};
+    if (agent < 0) return {tr("Me"), agentInUse, true};
     const AgentBody* a = botRenderer.agents.at(agent);
-    return a ? GameHud::Fighter{nameOf(a->file), a->file} : GameHud::Fighter{"Bot", ""};
+    return a ? GameHud::Fighter{nameOf(a->file), a->file} : GameHud::Fighter{tr("Bot"), ""};
 }
 
 std::pair<float, float> App::lifeAndArmor() const {
@@ -110,18 +114,14 @@ void App::hudGame() {
     if (alive) hudAbilities();
     if (alive && abilityInHand() && abilities->ammo >= 0) gameHud.drawAmmo("Jett:X", abilities->ammo, abilities->magazine, -1, false);
     std::array<GameHud::Item, 3> items;
-    const auto capitals = [](std::string t) {
-        for (char& c : t) c = char(std::toupper(static_cast<unsigned char>(c)));
-        return t;
-    };
     for (size_t k = 0; k < items.size(); k++) {
         const std::string name = k < 2 ? loadout[k] : kKnife;
         const auto& keys = settings.keys.t[size_t(ActPrimary) + k];
         const Skin* skin = skinInUse[name].empty() ? nullptr : findSkin(name, skinInUse[name]);
-        items[k] = {name, k < 2 ? capitals(name) : "MELEE", skin ? capitals(skin->name) : "", loc::keyLabel(keyName(keys[0] ? keys[0] : keys[1]))};
+        items[k] = {name, k < 2 ? upperCase(tr(name)) : tr("MELEE"), skin ? upperCase(skin->displayName()) : "", tr(keyName(keys[0] ? keys[0] : keys[1]))};
     }
     gameHud.drawInventory(items, hand);
-    if (parts.count()) hudUse();
+    hudUse();
     hudSpike();
     gameHud.drawKills();
 }
@@ -164,6 +164,7 @@ void App::hudHitboxes() {
 
 // The score of each mode: kills against deaths, kills against who got to the center, or the combo against the misses.
 void App::hudTop() {
+    if (deathmatch()) return hudDeathmatch();
     GameHud::Top top;
     if (alive) top.mine.alive = {agentInUse};
     top.life = lifeAndArmor().first / 100;
@@ -208,9 +209,10 @@ void App::hudTop() {
 }
 
 void App::hudBoard() {
+    if (deathmatch()) return boardDeathmatch();
     const auto percent = [](int part, int all) { return std::to_string(all ? 100 * part / all : 0) + "%"; };
     const auto text = [](int n) { return std::to_string(n); };
-    GameHud::Board board{agentInUse, nameOf(agentInUse), level.name.empty() ? "" : "[ " + textOf(level.name) + " ]", alive, {}};
+    GameHud::Board board{agentInUse, nameOf(agentInUse), level.name.empty() ? "" : "[ " + (inEnglish() ? mapName(level.name) : levelTitle()) + " ]", alive, {}};
     const Scoreboard& s = scoreboard;
     if (rhythm) {
         const RhythmStage::Standing r = rhythm->standing();
@@ -231,7 +233,7 @@ void App::hudBoard() {
     }
     for (GameHud::Column& c : board.columns)
         if (c.width == 0) c.width = GameHud::Board::kColumns / float(board.columns.size());
-    gameHud.drawBoard(board);
+    gameHud.drawBoard({board});
 }
 
 void App::hudInfo() {
@@ -245,9 +247,15 @@ void App::hudInfo() {
         std::snprintf(b, sizeof b, loc::tr("%.1fms"), *v);
         return std::string(b);
     };
-    std::vector<std::pair<std::string, std::string>> stats{{loc::tr("Client FPS"), fps(averageFps)}, {loc::tr("1% Low"), fps(worstFps)},
-        {loc::tr("CPU (Game) Time"), ms(cost.game)}, {loc::tr("CPU (Render) Time"), ms(cost.render)}, {loc::tr("GPU Render Time"), ms(cost.gpu)},
-        {loc::tr("Used Physical Memory"), whole(memoryMb) + loc::tr("MB")}, {loc::tr("Speed"), whole(horizontalSpeed(player))}};
-    if (updateReady()) stats.push_back({loc::tr("New version"), "Esc"});
+    std::vector<std::pair<std::string, std::string>> stats;
+    if (settings.showInfo > 0) stats = {{tr("Client FPS"), fps(averageFps)}, {tr("1% Low"), fps(worstFps)},
+        {tr("CPU (Game) Time"), ms(cost.game)}, {tr("CPU (Render) Time"), ms(cost.render)}, {tr("GPU Render Time"), ms(cost.gpu)},
+        {tr("Used Physical Memory"), whole(memoryMb) + loc::tr("MB")}, {tr("Speed"), whole(horizontalSpeed(player))}};
+    if (showsShotText()) {
+        char b[24];
+        std::snprintf(b, sizeof b, "%.2f\xC2\xB0", double(shotErrors.current().total()));
+        stats.push_back({tr("Shooting Error"), b});
+    }
+    if (settings.showInfo > 0 && updateReady()) stats.push_back({tr("New version"), "Esc"});
     gameHud.drawStats(stats);
 }

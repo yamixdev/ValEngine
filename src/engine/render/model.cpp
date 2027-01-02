@@ -122,6 +122,10 @@ SoundEvent readEvent(FileReader& l) {
                 throw std::runtime_error("bad sound loop");
             n = l.one<int>();
         }
+        if (n == -2) {
+            z.hrtf = true;
+            n = l.one<int>();
+        }
         if (n < 0 || n > 4096) throw std::runtime_error("bad count");
         z.variations.resize(size_t(n));
         for (auto& s : z.variations) {

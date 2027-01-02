@@ -275,10 +275,10 @@ int main() {
                 }
             }
             for (size_t i = 1; i < 120; i++) {
-                const auto walks = [&](size_t k) {
+                const auto frameDelta = [&](size_t k) {
                     return Deviation{cam[k][i].vertical - cam[k][i - 1].vertical, cam[k][i].lateral - cam[k][i - 1].lateral};
                 };
-                const Deviation a = walks(0), b = walks(1);
+                const Deviation a = frameDelta(0), b = frameDelta(1);
                 worst = std::max(worst, std::hypot(a.vertical - b.vertical, a.lateral - b.lateral));
             }
         }

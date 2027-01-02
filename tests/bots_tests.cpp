@@ -1,8 +1,11 @@
 #include "engine/assets/data_names.h"
 #include "game/bots/bots.h"
+#include "game/modes/game_mode.h"
+#include "game/settings/settings.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -103,21 +106,52 @@ int main() {
         n++;
     } while (!a.killed && n < 20);
     verifies("leg shots without armor", float(n), 3, 3);
+    // Heal on Kill resolution: 0 follows mode default, 1 always heals to full, 2 never heals.
+    verifies("heal on kill: by mode (defense heals)", applyHealOnKill(60.f, true, 0.f), kFullLife, kFullLife);
+    verifies("heal on kill: by mode (attack keeps HP)", applyHealOnKill(60.f, false, 0.f), 60.f, 60.f);
+    verifies("heal on kill: on (attack heals to full)", applyHealOnKill(60.f, false, 1.f), kFullLife, kFullLife);
+    verifies("heal on kill: off (defense keeps HP)", applyHealOnKill(60.f, true, 2.f), 60.f, 60.f);
+    {
+        const std::filesystem::path ini = L"heal_on_kill_tests.ini";
+        Settings s;
+        verifies("heal on kill: defaults to by mode (0)", s.healOnKill, 0.f, 0.f);
+        s.healOnKill = 1.f;
+        saveSettings(s, ini);
+        Settings loaded;
+        verifies("heal on kill: persists in settings.ini", loadSettings(loaded, ini) && loaded.healOnKill == 1.f, 1, 1);
+        std::error_code ec;
+        std::filesystem::remove(ini, ec);
+    }
+    // Headshot Only: body and leg shots deal zero damage and never kill, while headshots still kill normally.
+    b.rules.armor = true;
+    b.rules.headshotOnly = true;
+    spawns(5);
+    const float fullLife = b.list[0].life;
+    for (int i = 0; i < 6; i++) {
+        const Hit bodyHit = b.shoot(eye, aim(115), 20000);
+        verifies("headshot only: body shot hits for 0 dmg", bodyHit.found && bodyHit.damage == 0 && !bodyHit.killed, 1, 1);
+    }
+    const Hit legHit = b.shoot(eye, aim(45), 20000);
+    verifies("headshot only: leg shot hits for 0 dmg", legHit.found && legHit.damage == 0 && !legHit.killed, 1, 1);
+    verifies("headshot only: bot keeps full life after body/leg shots", b.list[0].life, fullLife, fullLife);
+    const Hit headHit = b.shoot(eye, aim(165), 20000);
+    verifies("headshot only: headshot still kills with armor", headHit.found && headHit.killed && headHit.region == Head, 1, 1);
+    b.rules.headshotOnly = false;
     spawns(5);
     {
         BulletPath wall;
-        wall.after = {{100, .6f}};
+        wall.after = {{100.f, .6f}};
         const float open = b.shoot(eye, aim(115), 20000).damage, behind = b.shoot(eye, aim(115), 20000, {}, 1, &wall).damage;
         verifies("behind a wall takes part of the damage", behind / open, .599f, .601f);
     }
     {
         BulletPath wall;
-        wall.after = {{10, .5f}};
+        wall.after = {{10.f, .5f}};
         const auto tagged = [&](bool pellet, const BulletPath* walls) {
             spawns(4);
             b.shoot(eye, aim(45), 20000, {}, 1, walls, pellet);
             const auto& t = b.list[0].j.tTagged;
-            return t[0] == 0 ? 0 : t[1] == 0 ? 1 : t[2] == 0 ? 2 : -1;
+            return t[0] == 0 ? 0.f : t[1] == 0 ? 1.f : t[2] == 0 ? 2.f : -1.f;
         };
         verifies("a bullet slows the bot", tagged(false, nullptr), 0, 0);
         verifies("through a wall it slows less", tagged(false, &wall), 2, 2);
@@ -138,9 +172,10 @@ int main() {
         }
         verifies("weapons in the damage table", float(t.size()), 20, 20);
         // meters where the range begins, body damage
+        struct DamageRange { float startsAtMeters, bodyDamage; };
         struct F {
             const char* weapon;
-            std::vector<std::pair<float, float>> spans;
+            std::vector<DamageRange> spans;
         };
         const std::vector<F> right = {{"Classic", {{0, 26}, {30, 22}}}, {"Shorty", {{0, 11}, {7, 6}, {15, 3}}},
             {"Frenzy", {{0, 26}, {20, 21}}}, {"Ghost", {{0, 30}, {30, 25}}}, {"Bandit", {{0, 39}, {30, 34}}},
@@ -160,10 +195,10 @@ int main() {
                 return b.shoot(target + Vec3{meters * 100 + radius, 0, 0}, {-1, 0, 0}, 20000, d);
             };
             for (size_t i = 0; i < q.spans.size(); i++)
-                for (float m2 : {q.spans[i].first + .05f, i + 1 < q.spans.size() ? q.spans[i + 1].first - .05f : 90.f}) {
+                for (float m2 : {q.spans[i].startsAtMeters + .05f, i + 1 < q.spans.size() ? q.spans[i + 1].startsAtMeters - .05f : 90.f}) {
                     const Hit c = lands(m2, 115, 20), h = lands(m2, 165, 12), p = lands(m2, 45, 12);
                     errors += c.region != Body || h.region != Head || p.region != Leg || std::fabs(c.dist - m2 * 100) > 1;
-                    const float body = q.spans[i].second;
+                    const float body = q.spans[i].bodyDamage;
                     errors += c.damage != body;
                     errors += h.damage != d.at(m2 * 100, Head) || p.damage != d.at(m2 * 100, Leg) || h.damage <= c.damage
                         || p.damage >= c.damage;
@@ -194,8 +229,8 @@ int main() {
         Hit c = bumps(1.2f, 1, light, m);
         verifies("knife from the front", c.damage, 50, 50);
         verifies("   does not count as backstab", c.backstab, 0, 0);
-        verifies("   three swings kill with armor", float(bumps(1.2f, 1, light, m).killed) + 2
-            * float(bumps(1.2f, 1, light, m).killed), 2, 2);
+        verifies("   two swings do not kill with armor", bumps(1.2f, 1, light, m).killed, 0, 0);
+        verifies("   three swings kill with armor", bumps(1.2f, 1, light, m).killed, 1, 1);
         spawns(12);
         verifies("heavy from the front", bumps(1.2f, 1, strong, m).damage, 75, 75);
         verifies("   two kill with armor", bumps(1.2f, 1, strong, m).killed, 1, 1);
@@ -248,6 +283,47 @@ int main() {
     verifies("time hidden (fraction)", float(hidden) / total, 0, .05f);
     verifies("maximum bot speed", vmax, 500, 545);
     verifies("really move (uu/s)", traveled / (30 * 5), 250, 540);
+    // A player that became a thing: who saw it change stares, shoots a little and gives up; the others pass by.
+    for (const int place : {0, 1, 2}) {
+        const bool saw = place == 0, near = place == 2;
+        b.rules = {};
+        b.rules.living = 1;
+        b.rules.mode = StandStill;
+        b.rules.distMin = near ? 200.f : 900.f;
+        b.rules.distMax = near ? 340.f : 1100.f;
+        int checked = 0, late = 0, close = 0, games = 200;
+        float first = 99, last = 0, all = 0;
+        for (int p = 0; p < games; p++) {
+            b.overlooks = false;
+            b.reset(unsigned(900 + p));
+            for (int i = 0; i < 400 && (b.list.empty() || !b.list[0].alive); i++) b.step(m, player, mov);
+            Bot& q = b.list[0];
+            for (int i = 0; saw && i < 64; i++) {
+                q.yaw = std::atan2(-q.j.pos.y, -q.j.pos.x);
+                b.step(m, player, mov);
+            }
+            b.shots.clear();
+            b.overlooks = true;
+            if (!saw) q.aware = q.seesPlayer = false, q.yaw = std::atan2(-q.j.pos.y, -q.j.pos.x) + (near ? 0.f : 3.1f);
+            int shotsForGame = 0;
+            for (float t = 0; t < 12; t += kStep) {
+                b.step(m, player, mov);
+                if (!b.shots.empty()) first = std::min(first, t), last = std::max(last, t), late += t > 6;
+                shotsForGame += int(b.shots.size());
+                b.shots.clear();
+            }
+            checked += shotsForGame > 0;
+            all += float(shotsForGame);
+            close += b.doubting();
+        }
+        b.overlooks = false;
+        verifies(saw ? "who saw it change shoots to make sure" : near ? "right beside it, only some wonder" : "who did not see it leaves it alone", float(checked) / float(games), saw ? .8f : near ? .2f : 0.f, saw ? 1.f : near ? .8f : 0.f);
+        if (!saw) continue;
+        verifies("  after staring (s)", first, .4f, 1.5f);
+        verifies("  a few shots", all / float(games), 2, 14);
+        verifies("  and gives up (s)", last, 1, 6);
+        verifies("  for good", float(late + close), 0, 0);
+    }
     // Bots shooting at a player standing still at 10 m, without a wall.
     auto combat = [&](float head, float reaction) {
         b.rules = {};
@@ -449,33 +525,33 @@ int main() {
         judge.shot.fireRate = 3.5f;
         judge.shot.pellets = 12;
         judge.shot.damage.distance = {1, 0, 17, 0, 0};
-        Bots a;
-        a.arm({{"Sheriff", sheriff}, {"Judge", judge}});
-        a.init(e, ps);
-        a.rules = {};
-        a.rules.living = 1;
-        a.rules.mode = StandStill;
-        a.rules.knowsPlayer = true;
-        a.step(m, player, mov);
-        verifies("without a choice, a Vandal", float(int(a.list[0].gun)), 13, 13);
+        Bots armedBots;
+        armedBots.arm({{"Sheriff", sheriff}, {"Judge", judge}});
+        armedBots.init(e, ps);
+        armedBots.rules = {};
+        armedBots.rules.living = 1;
+        armedBots.rules.mode = StandStill;
+        armedBots.rules.knowsPlayer = true;
+        armedBots.step(m, player, mov);
+        verifies("without a choice, a Vandal", float(int(armedBots.list[0].gun)), 13, 13);
         for (const BotGun g : {BotGun::Sheriff, BotGun::Judge, BotGun::Operator}) {
-            a.rules.guns = {g};
-            a.reset(5);
+            armedBots.rules.guns = {g};
+            armedBots.reset(5);
             float last = -1, shortest = 99, longest = 0, most = 0;
-            int n = 0, others = 0;
+            int shotCount = 0, others = 0;
             for (int i = 0; i < 128 * 60; i++) {
-                a.step(m, player, mov);
-                for (const BotShot& q : a.shots) {
+                armedBots.step(m, player, mov);
+                for (const BotShot& q : armedBots.shots) {
                     const float now = float(i) * kStep;
                     if (last >= 0) shortest = std::min(shortest, now - last), longest = std::max(longest, now - last);
                     last = now;
-                    n++;
+                    shotCount++;
                     others += q.gun != g;
                     most = std::max(most, q.damage);
                 }
-                a.shots.clear();
+                armedBots.shots.clear();
             }
-            std::printf("-- %s: %d shots, %.2f to %.2f s apart, up to %.0f\n", gunName(g), n, shortest, longest, most);
+            std::printf("-- %s: %d shots, %.2f to %.2f s apart, up to %.0f\n", gunName(g), shotCount, shortest, longest, most);
             verifies("only this weapon", float(others), 0, 0);
             if (g == BotGun::Sheriff) {
                 verifies("Sheriff: slower than the weapon can", shortest, .25f, 1);
@@ -519,6 +595,48 @@ int main() {
         const auto r = pose.of(shooting, {}, 0, true, 0);
         verifies("the shot moves the chest", r[1].t.z, 4.9f, 5.1f);
         verifies("the shot leaves the legs alone", std::fabs(r[2].t.z) + std::fabs(r[2].r.y), 0, 1e-4f);
+    }
+    // A window between the player and the only place to appear in, with a surface that bullets cross and with one that stops them.
+    {
+        constexpr int kGlass = 8;
+        const auto match = [&](bool isSeen, bool lets, Bots& g) {
+            World w;
+            w.add(Box{{-2000, -2000, -50}, {2000, 2000, 0}});
+            const Vec3 q[4]{{500, -300, 0}, {500, 300, 0}, {500, 300, 300}, {500, -300, 300}};
+            w.add(q[0], q[1], q[2], 0, kGlass);
+            w.add(q[0], q[2], q[3], 0, kGlass);
+            if (isSeen) w.clear({{q[0], q[1], q[2], kGlass}, {q[0], q[2], q[3], kGlass}});
+            w.prepare();
+            g.init(e, {{1000, 0, 0}});
+            g.rules = b.rules;
+            g.rules.living = 1;
+            g.rules.mode = StandStill;
+            g.rules.knowsPlayer = g.rules.shootBack = true;
+            g.rules.distMin = 0;
+            g.rules.distMax = 5000;
+            g.crosses = [lets](const World&, const Vec3&, const Vec3&, float range, BotGun) {
+                BulletPath p;
+                p.until = lets ? range : 500;
+                return p;
+            };
+            g.reset(3);
+            size_t shots = 0;
+            for (int i = 0; i < 128 * 6; i++) {
+                g.step(w, player, mov);
+                shots += g.shots.size();
+                g.shots.clear();
+            }
+            return float(shots);
+        };
+        Bots behind, open, barred;
+        match(false, true, behind);
+        verifies("a wall in the way: nobody appears", float(!behind.list.empty() && behind.list[0].exists), 0, 0);
+        const float through = match(true, true, open), stopped = match(true, false, barred);
+        verifies("behind glass it appears", float(open.list[0].exists), 1, 1);
+        verifies("   sees the player", float(open.list[0].seesPlayer && open.list[0].fights()), 1, 1);
+        verifies("   and shoots", through, 1, 1000);
+        verifies("glass that stops bullets: it sees the player", float(barred.list[0].seesPlayer), 1, 1);
+        verifies("   and does not shoot at the glass", stopped + float(barred.list[0].fights()), 0, 0);
     }
     std::printf("%d failure(s)\n", failures);
     return failures != 0;

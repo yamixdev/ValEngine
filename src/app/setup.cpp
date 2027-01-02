@@ -1,4 +1,5 @@
 #include "app/setup.h"
+#include "game/ui/language.h"
 #include "app/app.h"
 #include "app/locale.h"
 #include "app/hud_style.h"
@@ -12,14 +13,18 @@ static std::unique_ptr<GameReader> setupReader(const std::filesystem::path& data
     return std::make_unique<GameReader>(data, log.c_str());
 }
 
-Setup::Setup(const std::filesystem::path& data) : data_(data) {
+Setup::Setup(const std::filesystem::path& data, bool ascentComes) : data_(data) {
     const auto add = [&](const char* name, std::vector<std::string> args, int parts = 1) {
         jobs.push_back({name, "", std::move(args), parts, 0, Waiting, setupReader(data, jobs.size())});
     };
     const auto file = [&](const char* name) { return textOf(data / name); };
     if (!App::isCurrent(data / "Game.hud", HudArt::kVersion)) add("Interface", {"hud", file("Game.hud")});
-    if (!App::isCurrent(data / "Ascent.map", kMapVersion)) add("Ascent", {"map", "Ascent", file("Ascent.map")});
-    if (!App::isCurrent(data / "Sky.map", kMapVersion)) add("Sky", {"sky", file("Sky.map")});
+    // one that can still be read is read again while playing, if it is old (Refresher)
+    const auto opens = [&](const char* name) {
+        return std::any_of(std::begin(kMapVersions), std::end(kMapVersions), [&](const char* v) { return App::isCurrent(data / name, v); });
+    };
+    if (!ascentComes && !opens("Ascent.map")) add("Ascent", {"map", "Ascent", file("Ascent.map")});
+    if (!opens("Sky.map")) add("Sky", {"sky", file("Sky.map")});
     std::error_code e;
     bool pictures = App::isCurrent(SkinPictures::file(data / "icons", App::kKnife), SkinPictures::kVersion);
     for (const auto& w : catalog()) pictures = pictures && App::isCurrent(SkinPictures::file(data / "icons", w.name), SkinPictures::kVersion);
@@ -27,6 +32,7 @@ Setup::Setup(const std::filesystem::path& data) : data_(data) {
     if (!pictures) add("Collection", {"icons", textOf(data)});
     if (!App::isCurrent(data / "Bot.bot", BotRenderer::kVersion)) add("Bots", {"bot", file("Bot.bot")});
     if (!App::isCurrent(data / "Spike.spike", SpikeView::kVersion)) add("Spike", {"spike", file("Spike.spike")});
+    if (!App::isCurrent(data / "Deathmatch.dm", DeathmatchView::kVersion)) add("Deathmatch", {"deathmatch", file("Deathmatch.dm")});
     if (!App::isCurrent(data / "Jett.abilities", AbilityView::kVersion)) add("Abilities", {"abilities", "Wushu", file("Jett.abilities")});
     // in groups, because each reader takes one weapon at a time
     struct Group {
@@ -81,6 +87,7 @@ void Setup::step(double time) {
             j.state = Reading;
             reading++;
         } else {
+            // Keep the source label until the error is displayed.
             j.now = j.reader->available() ? "Could not start the reader. Is there space left on the disk?"
                 : "The reader was not built. See Build in README.md";
             fail(j);
@@ -202,7 +209,7 @@ bool App::setup() {
     if (options.map.empty() || (test.on && !test.setup)) return true;
     std::error_code e;
     std::filesystem::create_directories(dataFolder, e);
-    Setup s(dataFolder);
+    Setup s(dataFolder, mapReads.of(L"Ascent") != MapReads::State::None && level.name != L"Ascent");
     if (!s.needed()) return true;
     const double start = now();
     double saved = start;
@@ -260,6 +267,6 @@ void App::drawReading() {
     const std::string all = readingLine();
     if (all.empty()) return;
     const float u = ImGui::GetIO().DisplaySize.y / 1080;
-    const std::string shown = hud::shortened(all, 22 * u, ImGui::GetIO().DisplaySize.x - 48 * u);
-    hud::drawLeft(hud::Font::Text, {24 * u, 1080 * u - 24 * u}, 22 * u, hud::kPale, shown.c_str());
+    const std::string displayLine = hud::shortened(all, 22 * u, ImGui::GetIO().DisplaySize.x - 48 * u);
+    hud::drawLeft(hud::Font::Text, {24 * u, 1080 * u - 24 * u}, 22 * u, hud::kPale, displayLine.c_str());
 }

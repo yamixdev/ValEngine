@@ -4,12 +4,23 @@
 #include <string>
 
 enum Action {
-    ActForward, ActBack, ActLeft, ActRight, ActJump, ActCrouch, ActWalk, ActPrimary, ActSecondary, ActMelee, ActLastWeapon, ActFire, ActAim,
-        ActReload, ActInspect, ActUse, ActSpike, ActAbilityC, ActAbilityQ, ActAbilityE, ActUltimate, ActShop, ActScoreboard, ActChat, ActRestart, kActionCount
+    ActForward, ActBack, ActLeft, ActRight, ActJump, ActCrouch, ActWalk, ActPrimary, ActSecondary, ActMelee, ActLastWeapon, ActNextWeapon,
+        ActPreviousWeapon, ActFire, ActAim, ActReload, ActInspect, ActUse, ActSpike, ActAbilityC, ActAbilityQ, ActAbilityE, ActUltimate, ActShop, ActScoreboard, ActChat, ActRestart, kActionCount
 };
 
 inline constexpr int kWheelUp = 256, kWheelDown = 257, kKeyCount = 258;
 inline bool isWheel(int key) { return key == kWheelUp || key == kWheelDown; }
+
+// What is in the hand after a turn, 1 to the next one and -1 to the previous: primary (0), secondary (1) and knife (2). An empty slot is
+// skipped, and at the ends it stays, unless it wraps around.
+inline int slotAfter(int slot, int turn, bool wraps, std::array<bool, 3> has) {
+    const int n = int(has.size());
+    for (int q = slot + turn, tries = 0; tries < n; q += turn, tries++) {
+        if (!wraps && (q < 0 || q >= n)) break;
+        if (const int s = (q % n + n) % n; has[size_t(s)]) return s;
+    }
+    return slot;
+}
 
 // key: name in the settings file
 struct ActionInfo {

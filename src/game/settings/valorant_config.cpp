@@ -381,7 +381,8 @@ namespace {
         static const std::pair<const char*, Action> kMap[]{
             {"PrimaryTrigger", ActFire}, {"SecondaryTrigger", ActAim}, {"Reload", ActReload}, {"Jump", ActJump},
             {"Crouch", ActCrouch}, {"Walk", ActWalk}, {"Activate_Primary", ActPrimary}, {"Activate_Secondary", ActSecondary},
-            {"Activate_Melee", ActMelee}, {"EquipLastUsed", ActLastWeapon}, {"Activate_GrenadeAbility", ActAbilityC}, {"Activate_Ability1", ActAbilityQ},
+            {"Activate_Melee", ActMelee}, {"EquipLastUsed", ActLastWeapon}, {"NextWeapon", ActNextWeapon},
+            {"PrevWeapon", ActPreviousWeapon}, {"Activate_GrenadeAbility", ActAbilityC}, {"Activate_Ability1", ActAbilityQ},
             {"Activate_Ability2", ActAbilityE}, {"Activate_Ultimate", ActUltimate}, {"Inspect", ActInspect},
             {"UseObject", ActUse}, {"UseAlternateObject", ActSpike}, {"ToggleShop", ActShop},
             {"ShowScoreboard", ActScoreboard}, {"TeamChat", ActChat}};
@@ -573,6 +574,7 @@ bool importValorantConfig(Settings& settings, const std::filesystem::path& accou
     readFlag("ToggleWalk", next.toggleWalk, false);
     readFlag("LeftHanded", next.leftHanded, false);
     readFlag("AutoEquipPrioritizeStrongest", next.autoEquip, false);
+    readFlag("MouseWheelWrapsInventory", next.cycleWraps, false);
     readFlag("ShowBulletTracers", next.tracers, true);
     readFlag("ShowBlood", next.blood, true);
 

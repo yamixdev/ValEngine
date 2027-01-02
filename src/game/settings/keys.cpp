@@ -1,16 +1,18 @@
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
 #include "game/settings/keys.h"
+#include "game/ui/language.h"
 #include <windows.h>
 
-const std::array<ActionInfo, kActionCount> kActionInfos{{{"forward", "Forward", 'W'}, {"back", "Back", 'S'},
-    {"left", "Left", 'A'}, {"right", "Right", 'D'}, {"jump", "Jump", VK_SPACE}, {"crouch", "Crouch", VK_LCONTROL},
-    {"walk", "Walk", VK_LSHIFT}, {"primary", "Equip Primary Weapon", '1'}, {"secondary", "Equip Secondary Weapon", '2'},
-    {"melee", "Equip Melee Weapon", '3'}, {"last_weapon", "Equip Last Used Weapon", 0}, {"fire", "Primary Fire", VK_LBUTTON},
-    {"aim", "Alternate Fire / Aim Down Sights", VK_RBUTTON}, {"reload", "Reload", 'R'}, {"inspect", "Inspect Weapon", 'Y'},
-    {"use", "Use Object (Doors)", 'F'}, {"spike", "Use Spike (Defuse)", '4'}, {"ability1", "Use/Equip Ability: 1", 'C'}, {"ability2", "Use/Equip Ability: 2", 'Q'},
-    {"signature", "Use/Equip Ability: Signature", 'E'}, {"ultimate", "Use/Equip Ability: Ultimate", 'X'}, {"shop", "Weapon Menu", 'B'}, {"scoreboard", "Show Scoreboard", VK_TAB}, {"chat", "Open Chat", VK_RETURN},
-    {"restart", "Restart Drill", VK_F5}}};
+const std::array<ActionInfo, kActionCount> kActionInfos{{{"forward", trLater("Forward"), 'W'}, {"back", trLater("Back"), 'S'},
+    {"left", trLater("Left"), 'A'}, {"right", trLater("Right"), 'D'}, {"jump", trLater("Jump"), VK_SPACE}, {"crouch", trLater("Crouch"), VK_LCONTROL},
+    {"walk", trLater("Walk"), VK_LSHIFT}, {"primary", trLater("Equip Primary Weapon"), '1'}, {"secondary", trLater("Equip Secondary Weapon"), '2'},
+    {"melee", trLater("Equip Melee Weapon"), '3'}, {"last_weapon", trLater("Equip Last Used Weapon"), 0},
+    {"next_weapon", trLater("Equip Next Weapon"), kWheelUp}, {"previous_weapon", trLater("Equip Previous Weapon"), kWheelDown}, {"fire", trLater("Primary Fire"), VK_LBUTTON},
+    {"aim", trLater("Alternate Fire / Aim Down Sights"), VK_RBUTTON}, {"reload", trLater("Reload"), 'R'}, {"inspect", trLater("Inspect Weapon"), 'Y'},
+    {"use", trLater("Use Object (Doors)"), 'F'}, {"spike", trLater("Use Spike (Defuse)"), '4'}, {"ability1", trLater("Use/Equip Ability: 1"), 'C'}, {"ability2", trLater("Use/Equip Ability: 2"), 'Q'},
+    {"signature", trLater("Use/Equip Ability: Signature"), 'E'}, {"ultimate", trLater("Use/Equip Ability: Ultimate"), 'X'}, {"shop", trLater("Weapon Menu"), 'B'}, {"scoreboard", trLater("Show Scoreboard"), VK_TAB}, {"chat", trLater("Open Chat"), VK_RETURN},
+    {"restart", trLater("Restart Drill"), VK_F5}}};
 void Keys::standard() { for (size_t i = 0; i < t.size(); i++) t[i] = {kActionInfos[i].standard, 0}; }
 
 void Keys::bind(int action, int place, int key) {
@@ -26,83 +28,83 @@ std::string keyName(int k) {
         case 0:
             return "-";
         case kWheelUp:
-            return "Mouse Wheel Up";
+            return trLater("Mouse Wheel Up");
         case kWheelDown:
-            return "Mouse Wheel Down";
+            return trLater("Mouse Wheel Down");
         case VK_LBUTTON:
-            return "Left Mouse Button";
+            return trLater("Left Mouse Button");
         case VK_RBUTTON:
-            return "Right Mouse Button";
+            return trLater("Right Mouse Button");
         case VK_MBUTTON:
-            return "Middle Mouse Button";
+            return trLater("Middle Mouse Button");
         case VK_XBUTTON1:
-            return "Mouse Button 4";
+            return trLater("Mouse Button 4");
         case VK_XBUTTON2:
-            return "Mouse Button 5";
+            return trLater("Mouse Button 5");
         case VK_SPACE:
-            return "Space Bar";
+            return trLater("Space Bar");
         case VK_LSHIFT:
-            return "Left Shift";
+            return trLater("Left Shift");
         case VK_RSHIFT:
-            return "Right Shift";
+            return trLater("Right Shift");
         case VK_LCONTROL:
-            return "Left Ctrl";
+            return trLater("Left Ctrl");
         case VK_RCONTROL:
-            return "Right Ctrl";
+            return trLater("Right Ctrl");
         case VK_LMENU:
-            return "Left Alt";
+            return trLater("Left Alt");
         case VK_RMENU:
-            return "Right Alt";
+            return trLater("Right Alt");
         case VK_TAB:
-            return "Tab";
+            return trLater("Tab");
         case VK_CAPITAL:
-            return "Caps Lock";
+            return trLater("Caps Lock");
         case VK_RETURN:
-            return "Enter";
+            return trLater("Enter");
         case VK_BACK:
-            return "Backspace";
+            return trLater("Backspace");
         case VK_UP:
-            return "Up";
+            return trLater("Up");
         case VK_DOWN:
-            return "Down";
+            return trLater("Down");
         case VK_LEFT:
-            return "Left";
+            return trLater("Left");
         case VK_RIGHT:
-            return "Right";
+            return trLater("Right");
         case VK_INSERT:
-            return "Insert";
+            return trLater("Insert");
         case VK_DELETE:
-            return "Delete";
+            return trLater("Delete");
         case VK_HOME:
-            return "Home";
+            return trLater("Home");
         case VK_END:
-            return "End";
+            return trLater("End");
         case VK_PRIOR:
-            return "Page Up";
+            return trLater("Page Up");
         case VK_NEXT:
-            return "Page Down";
+            return trLater("Page Down");
         case VK_PAUSE:
-            return "Pause";
+            return trLater("Pause");
         case VK_SCROLL:
-            return "Scroll Lock";
+            return trLater("Scroll Lock");
         case VK_NUMLOCK:
-            return "Num Lock";
+            return trLater("Num Lock");
         case VK_LWIN:
-            return "Left Win";
+            return trLater("Left Win");
         case VK_RWIN:
-            return "Right Win";
+            return trLater("Right Win");
         case VK_APPS:
-            return "Menu";
+            return trLater("Menu");
         case VK_MULTIPLY:
-            return "Num *";
+            return trLater("Num *");
         case VK_ADD:
-            return "Num +";
+            return trLater("Num +");
         case VK_SUBTRACT:
-            return "Num -";
+            return trLater("Num -");
         case VK_DECIMAL:
-            return "Num .";
+            return trLater("Num .");
         case VK_DIVIDE:
-            return "Num /";
+            return trLater("Num /");
     }
     if (k >= VK_NUMPAD0 && k <= VK_NUMPAD9) return "Num " + std::to_string(k - VK_NUMPAD0);
     if (k >= VK_F1 && k <= VK_F24) return "F" + std::to_string(k - VK_F1 + 1);

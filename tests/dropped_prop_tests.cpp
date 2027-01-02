@@ -85,6 +85,8 @@ int main() {
     check("empty world preserves airborne motion", !f.support.resting && f.at[14] < initial[14] && f.vel.z < 0);
     World moving = floor;
     moving.add({-100, -100, 30}, {100, -100, 30}, {0, 100, 30}, 0, 0, 0);
+    moving.partReaches(0, {30, 20, 12});
+    moving.partTurns(0, {});
     moving.prepare();
     Prop g;
     g.step(.8f, moving);
@@ -92,7 +94,12 @@ int main() {
     moving.movePart(0, 12, false);
     g.step(.01f, moving);
     check("rides a rising support", g.lowest() >= 42 && g.lowest() < 42.2f);
-    moving.movePart(0, 12, true);
+    const float px = g.at[12], py = g.at[13];
+    moving.movePart(0, {30, 20, 12}, false, 1.57079633f);
+    g.step(.01f, moving);
+    check("rides a translating and rotating support", std::abs(g.at[12] - (30 - py)) < .001f
+        && std::abs(g.at[13] - (20 + px)) < .001f && g.lowest() >= 42);
+    moving.movePart(0, {30, 20, 12}, true, 1.57079633f);
     g.step(.01f, moving);
     check("falls after the support breaks", !g.support.resting && g.vel.z < 0);
     g.step(.5f, moving);

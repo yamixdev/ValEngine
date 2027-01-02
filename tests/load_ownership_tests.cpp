@@ -99,18 +99,19 @@ int main() {
     map.reflection.resize(8);
     map.sun = {0, 0, 1};
     map.spawnPoints.push_back({{-225, 0, 1}, 0});
-    map.fallZones.push_back({{-400, -400, -500}, {400, 400, -10}});
+    map.fallZones.push_back(FallZone::fromBox({{-400, -400, -500}, {400, 400, -10}}));
     map.partSounds.resize(1);
     map.partSounds.front().event.name = "synthetic door";
     map.parts.resize(1);
     map.parts.front().opens = {0, 0, 500};
     map.parts.front().life = 1;
-    map.parts.front().lamp = 0;
+    map.parts.front().switches.push_back({.lamp = 0});
     map.collision.add({{-300, -300, -50}, {300, 300, 0}});
     // Closed full-width door at x=0. CCW winding is immaterial for raycast.
     map.collision.add({0, -300, 0}, {0, 300, 0}, {0, 300, 180}, 0, 5, 0);
     map.collision.add({0, -300, 0}, {0, 300, 180}, {0, -300, 180}, 0, 5, 0);
     map.collision.veils.push_back({{15, 20, 25}, 35});
+    map.collision.partReaches(0, map.parts.front().opens);
     map.collision.prepare();
 
     // Same order as App::loadLevel: snapshot the closed map first, then initialize the live parts.
@@ -131,17 +132,17 @@ int main() {
         }).share();
     MapParts parts;
     parts.init(map);
-    check("live collision opens while navigation snapshot is waiting", parts.up(0) == 500 && !blocks(map.collision));
+    check("live collision opens while navigation snapshot is waiting", parts.moved(0).z == 500 && !blocks(map.collision));
     check("draw-only vectors release storage", map.textures.capacity() == 0 && map.materials.capacity() == 0
         && map.meshes.capacity() == 0 && map.pieces.capacity() == 0 && map.colors.capacity() == 0 && map.reflection.capacity() == 0);
     check("draw release preserves gameplay data", map.collision.triangles() == 14 && map.collision.veils.size() == 1
         && map.spawnPoints.size() == 1 && map.fallZones.size() == 1 && map.parts.size() == 1
         && map.partSounds.front().event.name == "synthetic door" && map.sun.z == 1);
-    check("map part remains usable after draw release", parts.up(0) == 500 && parts.lamp(0).y == 10 && !parts.broken(0));
+    check("map part remains usable after draw release", parts.moved(0).z == 500 && parts.lamp(0).y == 10 && !parts.broken(0));
     parts.damage(0, 1);
     check("part break and reset still work after draw release", parts.broken(0));
     parts.reset();
-    check("part reset restores open state", !parts.broken(0) && parts.up(0) == 500 && !blocks(map.collision));
+    check("part reset restores open state", !parts.broken(0) && parts.moved(0).z == 500 && !blocks(map.collision));
     start.set_value();
     check("async navigation retains closed-world snapshot despite live reset", future.get());
     map.dropDrawData();

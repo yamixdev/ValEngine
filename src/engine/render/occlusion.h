@@ -11,10 +11,13 @@ struct TurnedBox { Vec3 center, half[3]; };
 
 class Occlusion {
 public:
-    // The solid triangles of one piece, three corners each. Call it once for each piece, in order, even with nothing.
+    // The solid triangles of one piece, three corners each, turned as the ones of the map: who sees the back
+    // of one sees through it. Call it once for each piece, in order, even with nothing.
     void addPiece(const std::vector<Vec3>& corners);
     // boxes: of each piece. shown: 1 for the pieces inside the view, and it leaves 0 for the hidden ones. width: of the real image
     void hide(const float vp[16], const Vec3& eye, float width, const std::vector<TurnedBox>& boxes, std::vector<char>& shown);
+    // Whether a box is out of the image, or behind the walls of the last hide()
+    bool hides(const TurnedBox& box) const { return isHidden(box, width_); }
     size_t triangles() const { return area_.size(); }
 private:
     static constexpr int kWide = 256, kHigh = 144, kParts = 4;
@@ -31,5 +34,5 @@ private:
     std::vector<float> area_;
     std::vector<std::pair<float, uint32_t>> near_;  // distance and number of the pieces to paint
     std::vector<float> depth_;  // nearest wall of each point: 1 near, 0 far
-    float vp_[16]{};
+    float vp_[16]{}, width_ = 1;
 };

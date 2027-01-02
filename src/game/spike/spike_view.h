@@ -20,7 +20,7 @@ public:
 
     struct Ear {
         Vec3 at;
-        std::function<float(const Vec3& from)> side;  // from -1 (left) to 1 (right)
+        std::function<Direction(const Vec3& from)> toward;
         float dt = 0;  // of the frame
     };
     // Once per frame. runs: false while its time stands still (countdown and menus), when it makes no sound. sound: null without any.
@@ -39,7 +39,8 @@ public:
         float dt = 0;  // 0 while it is stopped
         bool leftHanded = false;
     };
-    void draw(Renderer& v, const Frame& f);
+    void drawSolid(Renderer& v, const Frame& f);  // first, before the glass of the map
+    void draw(Renderer& v, const Frame& f);  // then its lights and effects
     // The hands of the player on it. t: seconds since it began; leaves: seconds since it let go, or below 0
     static constexpr float kLeaves = .2f;
     void drawHands(Renderer& v, const Frame& f, const Hands& hands, float t, float leaves, float progress);
@@ -59,6 +60,10 @@ private:
     void frame(Renderer& v, const Frame& f, const Camera& lens, float fov);
     float distance(const Ear& ear) const;
 
+    void drawModel(ID3D11DeviceContext* x, bool translucent);
+    std::vector<Matrix> bones_;  // of this frame, in the world
+    BoneMatrices skin_{};
+    Matrix ground_{};
     bool shown_ = false, sounding_ = false, red_ = false;
     Vec3 pos_;
     float yaw_ = 0;

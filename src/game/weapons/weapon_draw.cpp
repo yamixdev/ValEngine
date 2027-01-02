@@ -1,5 +1,6 @@
 // Loose magazine, casings and the drawing of the weapon on screen.
 #include "game/weapons/weapon_internal.h"
+#include "engine/render/model_points.h"
 #include <random>
 
 // Named place of a model: a bone, a socket or, unknown, its root.
@@ -181,13 +182,13 @@ void Weapon::fall(float dt, const Matrix& space, const std::vector<Matrix>& ga, 
                 for (int k = 0; k < 3; k++) c.m[l * 4 + k] *= smallest;
         c.vel = c.vel * smallest;
         if (type && world) {
-            const Model& m = model(2);
-            c.bounds = {m.smallest, m.largest};
+            const Model& magazineModel = model(2);
+            c.bounds = {magazineModel.smallest, magazineModel.largest};
             // Reproject the release point from weapon FOV into scene FOV.
             // From then on the magazine has a fixed world-space position.
             const float cy = std::cos(cam.yaw), sy = std::sin(cam.yaw), cp = std::cos(cam.tilt), sp = std::sin(cam.tilt);
             const Vec3 forward{cy * cp, sy * cp, sp};
-            const Vec3 p{c.m[12], c.m[13], c.m[14]}, d = p - cam.eye;
+            const Vec3 origin{c.m[12], c.m[13], c.m[14]}, d = origin - cam.eye;
             const Vec3 along = forward * dot(d, forward);
             const Vec3 q = cam.eye + along + (d - along) * (1 / std::max(smallest, .01f));
             c.m[12] = q.x;
@@ -281,6 +282,7 @@ void Weapon::drawAir(Renderer& v, const Camera& cam, const Light& light, const V
 }
 
 void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3& air, float sunVisible, const Vec3& sun, const World* world) {
+    drawn.reset();
     if (!item_ || away_ || (leaving_ && item_->name != requestedName_)) return;
     ID3D11DeviceContext* x = v.ctx();
     ModelFrame q{};
@@ -421,6 +423,7 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
         worldB = rigidInverse(inSocket() * socket) * sides_[0].turned * onStage;
     }
     const Matrix worldA = inSocket() * socket * worldB;
+    if (!display_ && !inLens) drawn = {ga[0] * worldA, cam1.fovH};
     release(ga, worldA, dtFx_);
     if (traceOut) {
         // measurement: where the sight appears in the view and where the left hand is relative to the weapon, frame by frame
@@ -571,7 +574,7 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
             pi_.originals.depth(nullptr, nullptr);
         }
     }
-    v.clearDepth();
+    if (!lies_) v.clearDepth();
     cameraMatrix(cam1, v.aspect(), q.vp);
     pi_.climb(x, pi_.cb.Get(), &q, sizeof q);
     pi_.models(x);
@@ -635,9 +638,9 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
             if (!e.action.empty()) {
                 const float f = tAction_ / std::max(e.dur, 1e-3f) * float(e.q.size() - 1);
                 const size_t i0 = std::min(size_t(f), e.q.size() - 1), i1 = std::min(i0 + 1, e.q.size() - 1);
-                std::vector<Bone> q(e.m.names.size());
-                for (size_t i = 0; i < q.size(); i++) q[i] = mix(e.q[i0][i], e.q[i1][i], f - float(i0));
-                const auto g = globals(e.m, q);
+                std::vector<Bone> bones(e.m.names.size());
+                for (size_t i = 0; i < bones.size(); i++) bones[i] = mix(e.q[i0][i], e.q[i1][i], f - float(i0));
+                const auto g = globals(e.m, bones);
                 for (size_t i = 0; i < g.size() && i < os.size(); i++) os[i] = e.m.inverse[i] * g[i] * root;
             }
         }
@@ -700,6 +703,49 @@ void Weapon::draw(Renderer& v, const Camera& cam, const Light& light, const Vec3
             for (Matrix& b : parts.emplace_back(m, unseen_ < 3 ? &p.mat : &owner->mat, unseen_ < 3 ? &p : owner, worldA).os)
                 b = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, worldA[12], worldA[13], worldA[14], 1};
         unseen_++;
+    }
+    if (lies_ && others_.empty()) {
+        // what waits for the hands beside the weapon, as the spare rounds, does not lie with it
+        const Matrix back = rigidInverse(*lies_);
+        const Vec3 half = sides_[0].half * 1.1f;
+        std::erase_if(parts, [&](const DrawPart& p) {
+            if (p.m->names.size() != 1) return false;
+            const Vec3 at = ::transformPoint(::transformPoint((p.m->smallest + p.m->largest) * .5f, p.os[0]), back);
+            return std::abs(at.y) > half.y || std::abs(at.z) > half.z;
+        });
+    }
+    if (gathers_) {
+        std::map<const Package*, int> from;
+        for (const DrawPart& p : parts) {
+            if (p.agent || !p.owner) continue;
+            const Package& packageData = *p.owner;
+            const auto [place, isNew] = from.try_emplace(&packageData, int(gathers_->mat.size()));
+            if (isNew) {
+                const int firstTex = int(gathers_->tex.size());
+                for (MaterialCpu m : packageData.mat) {
+                    if (m.color >= 0) m.color += firstTex;
+                    gathers_->mat.push_back(m);
+                }
+                gathers_->tex.insert(gathers_->tex.end(), packageData.tex.begin(), packageData.tex.end());
+            }
+            if (p.os.empty()) continue;
+            const Matrix& first = p.os[0];
+            const float scale = std::max(.01f, std::sqrt(first[0] * first[0] + first[1] * first[1] + first[2] * first[2]));
+            for (SkinPoint k : pointsOf(v.ctx(), *p.m, cell / scale)) {
+                const int mat = packageData.fx.wears.empty() ? k.material : packageData.fx.wears[size_t(k.material)];
+                if (mat < 0 || !packageData.mat[size_t(mat)].mode || (size_t(mat) < packageData.pin.size() && packageData.pin[size_t(mat)].exists && packageData.pin[size_t(mat)].blend > 1)) continue;
+                const Matrix& w = p.os[k.bone[std::max_element(k.weight, k.weight + 4) - k.weight]];
+                if (w[0] * w[0] + w[1] * w[1] + w[2] * w[2] < .01f) continue;  // a hidden piece
+                k.p = ::transformPoint(k.p, w);
+                k.size = cell;
+                k.material = place->second + mat;
+                k.bone[0] = 0;
+                std::fill(k.weight, k.weight + 4, 0.f);
+                k.weight[0] = 1;
+                gathers_->points.push_back(k);
+            }
+        }
+        return;
     }
     const auto swapOf = [](const DrawPart& p) { return p.agent || p.owner->fx.wears.empty() ? nullptr : &p.owner->fx.wears; };
     const auto drawPart = [&](const DrawPart& p, const int* priority) {

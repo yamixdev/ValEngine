@@ -1,6 +1,7 @@
 // New versions, as the player sees them: what is there, the button and how the download goes. The work is in src/update.
 #include "app/app.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include "update/install.h"
 #include <algorithm>
 #include <cstdio>
@@ -60,21 +61,21 @@ void App::updateButton(bool isSide) {
 
     const bool cancels = label && std::string(label) == "CANCEL";
     const auto look = cancels ? MenuKit::Look::Plain : MenuKit::Look::Green;
-    bool pressed = false;
+    bool actionPressed = false;
     if (isSide) {
-        if (label) pressed = kit.side(loc::tr(label), look, on);
+        if (label) actionPressed = kit.side(loc::tr(label), look, on);
         if (!text.empty()) kit.sideText(text);
     } else {
         if (!text.empty()) kit.middle(HudArt::Regular, 10, {kit.center(), 970}, kit.shortened(HudArt::Regular, 10, text, kit.width() - 150), view.stage == Stage::Failed ? MenuKit::red() : MenuKit::cream(.75f));
-        if (label) pressed = kit.bottom(loc::tr(label), 0, look, on);
+        if (label) actionPressed = kit.bottom(loc::tr(label), 0, look, on);
         if (cancels && view.total) {
             const float part = float(double(view.done) / double(view.total));
             kit.art.rect({kit.center() - 110, 1046}, {220, 3}, MenuKit::cream(.2f));
             kit.art.rect({kit.center() - 110, 1046}, {220 * std::min(part, 1.f), 3}, MenuKit::green());
         }
     }
-    if (test.update && !cancels && elapsed() > 2 && !std::exchange(program.pressed, true)) pressed = true;
-    if (!pressed) return;
+    if (test.update && !cancels && elapsed() > 2 && !std::exchange(program.pressed, true)) actionPressed = true;
+    if (!actionPressed) return;
     if (updateReady()) openUpdate(level.name);
     else if (cancels) program.updater->cancel();
     else {

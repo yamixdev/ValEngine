@@ -6,6 +6,7 @@ obj/
 play/
 /beatmaps/
 /drills/
+/mods/mods.txt
 *.log
 
 # Key and mappings of the game, of each computer
@@ -33,6 +34,8 @@ play/
 *.icons
 *.map
 *.air
+*.amb
+*.dm
 *.bot
 *.fx
 *.hud

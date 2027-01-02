@@ -44,6 +44,7 @@ std::unique_ptr<Narrator::Voice> Narrator::read(const std::filesystem::path& fil
     auto r = std::make_unique<Voice>();
     r->lines = readEvents(l);
     for (SoundEvent& s : r->lines) {
+        s.speech = true;
         auto& curves = r->curves.emplace_back();
         for (SoundVoice& v : s.voices) {
             v.quieter = l.one<float>();
@@ -69,6 +70,7 @@ static float lasted(const SoundEvent& e) {
 
 void Narrator::play(Sound& sound, Mouth& mouth, std::shared_ptr<SoundEvent> line, int priority, double lag) {
     if (time_ < mouth.until && &mouth != &announcer_) sound.stop(*mouth.line);
+    line->speech = true;
     sound.play(*line, float(lag), false, 1, AudioBus::Voice);
     if (keepsList) played += std::to_string(time_ + lag) + (&mouth == &announcer_ ? " announcer " : " " + agent_ + ' ') + line->name + '\n';
     const double until = time_ + lag + lasted(*line);
@@ -110,12 +112,12 @@ void Narrator::say(Sound& sound, const Narration::Lines& lines) {
     }
 }
 
-void Narrator::deathOf(Sound& sound, const std::string& agent, float dist, float side) {
+void Narrator::deathOf(Sound& sound, const std::string& agent, float dist, const Direction& toward) {
     Voice* v = find(agent + kEnemy);
     if (!v) return;
     for (size_t i = 0; i < v->lines.size(); i++)
         if (v->lines[i].name == "death") {
-            sound.playDistant(v->lines[i], v->curves[i], dist, side, {}, AudioBus::Voice);
+            sound.playDistant(v->lines[i], v->curves[i], dist, toward, {}, AudioBus::Voice);
             if (keepsList) played += std::to_string(time_) + " enemy " + agent + " death\n";
         }
 }

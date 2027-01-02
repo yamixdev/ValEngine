@@ -4,6 +4,7 @@
 #include "app/hud_style.h"
 #include "app/game_hud/hud_art.h"
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <windows.h>
@@ -69,7 +70,12 @@ static void exercise() {
     hud::loadFonts();
     const int startupFaces = atlas->Fonts.Size;
     check("startup font loaded", startupFaces >= 1);
-    check("startup plus optional Impact font", startupFaces <= 2);
+    const bool impact = systemHas(L"impact.ttf"), consolas = systemHas(L"consola.ttf");
+    check("exactly the startup, optional Impact and optional code faces", startupFaces == 1 + int(impact) + int(consolas));
+    ImFont* code = consolas ? hud::codeFont() : nullptr;
+    if (consolas) check("code uses its own shared Consolas source",
+        code && code == atlas->Fonts[startupFaces - 1] && std::strcmp(code->Sources[0]->Name, "consola.ttf") == 0
+        && !code->Sources[0]->FontDataOwnedByAtlas);
 
     ImFont* synthetic[5]{};
     const hud::FallbackStyle styles[] = {hud::FallbackStyle::Regular, hud::FallbackStyle::Medium,
@@ -143,7 +149,17 @@ static void exercise() {
     ImGui::NewFrame();
     if (art.ready()) check("borrowed title still bakes after ownership transfer", cyrillic(art.font(HudArt::Title), 32));
     if (startupFaces >= 1) check("early startup font bakes Cyrillic glyphs", cyrillic(atlas->Fonts[0], 16));
-    if (startupFaces == 2) check("Impact face bakes Cyrillic glyphs", cyrillic(atlas->Fonts[1], 32));
+    if (impact) check("Impact face bakes Cyrillic glyphs", cyrillic(atlas->Fonts[1], 32));
+    if (consolas) {
+        check("code face bakes Cyrillic glyphs", cyrillic(code, 20));
+        auto* baked = code ? code->GetFontBaked(20) : nullptr;
+        const auto* narrow = baked ? baked->FindGlyphNoFallback('i') : nullptr;
+        const bool narrowOriginal = narrow && narrow->SourceIdx == 0;
+        const float advance = narrow ? narrow->AdvanceX : 0;
+        const auto* wide = baked ? baked->FindGlyphNoFallback('W') : nullptr;
+        check("code face retains monospaced Latin glyphs", narrowOriginal && wide && wide->SourceIdx == 0
+            && std::abs(advance - wide->AdvanceX) < .001f);
+    }
     for (ImFont* face : synthetic) {
         check("synthetic HUD face bakes Cyrillic at menu and HUD sizes", cyrillic(face, 16) && cyrillic(face, 32));
         check("Latin stays in the original face", originalLatin(face));

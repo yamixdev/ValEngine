@@ -1,5 +1,6 @@
 #pragma once
 #include "game/weapons/skins.h"
+#include "game/ui/language.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -26,6 +27,7 @@ public:
         families_.push_back({"Standard", {nullptr}});
         byColor_[""] = 0;
         for (const Skin& s : skins_) {
+            // Same stable original-label family key as Skin::family(), independent of translation.
             const std::string base = s.name.substr(0, s.name.find(" (Variant"));
             const auto [i, added] = groups.try_emplace(base, families_.size());
             if (added) families_.push_back({base, {}});
@@ -53,6 +55,29 @@ public:
         }
         return filtered_;
     }
+    struct Match { size_t family; const Skin* skin; };
+    template<class Predicate>
+    const std::vector<Match>& matching(std::string_view input, std::string_view equipped, Language language, Predicate passes) {
+        const auto& all = families();
+        if (!matchedOnce_ || input != matchQuery_ || equipped != matchEquipped_ || language != matchLanguage_) {
+            matchedOnce_ = true;
+            matchQuery_ = input;
+            matchEquipped_ = equipped;
+            matchLanguage_ = language;
+            matches_.clear();
+            for (size_t i = 0; i < all.size(); ++i) {
+                bool found = false;
+                const Skin* preview = nullptr;
+                for (const Skin* s : all[i].looks) {
+                    if (!passes(s)) continue;
+                    if (!found || (s && s->color == equipped)) preview = s;
+                    found = true;
+                }
+                if (found) matches_.push_back({i, preview});
+            }
+        }
+        return matches_;
+    }
 private:
     std::vector<Skin> skins_;
     std::vector<Family> families_;
@@ -60,6 +85,10 @@ private:
     std::string query_;
     std::vector<size_t> filtered_;
     bool filteredOnce_ = false;
+    std::vector<Match> matches_;
+    std::string matchQuery_, matchEquipped_;
+    Language matchLanguage_ = Language::Count;
+    bool matchedOnce_ = false;
 };
 
 // Half-open range of tiles whose rows may intersect the viewport (row-major).

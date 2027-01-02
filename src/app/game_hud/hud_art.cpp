@@ -9,6 +9,7 @@
 #include <cstring>
 #include <d3dcompiler.h>
 #include <fstream>
+#include <imgui_internal.h>
 
 namespace {
     // 1 numbers to picture, 2 portrait of an agent, 3 shield, 4 flames, 5 gradient, 6 blur, 7 cut letters,
@@ -176,6 +177,11 @@ void HudArt::use(std::shared_ptr<HudPack> pack) {
     sounds = pack->gameCues();
     pack_ = std::move(pack);
     heights_ = pack_->heights;
+    loadFonts();
+    fire_ = {find("fire_flames"), find("fire_noise"), find("fire_smoke"), find("fire_shape")};
+}
+
+void HudArt::loadFonts() {
     ImFontConfig own;
     own.FontDataOwnedByAtlas = false;  // the pack keeps it
     using Fallback = hud::FallbackStyle;
@@ -185,10 +191,10 @@ void HudArt::use(std::shared_ptr<HudPack> pack) {
         fonts_[k] = ImGui::GetIO().Fonts->AddFontFromMemoryTTF(const_cast<char*>(data.data()), int(data.size()), 32, &own);
         if (fonts_[k]) hud::mergeSymbols(32, style[k]);  // retain native glyphs and legible user-authored names on every face
     }
-    fire_ = {find("fire_flames"), find("fire_noise"), find("fire_smoke"), find("fire_shape")};
 }
 
 const HudImage* HudArt::find(const std::string& name) const {
+    if (const auto i = own_.find(name); i != own_.end()) return &i->second;
     if (!pack_) return nullptr;
     const auto i = pack_->images.find(name);
     return i == pack_->images.end() ? nullptr : &i->second;

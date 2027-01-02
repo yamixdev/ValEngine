@@ -78,6 +78,7 @@ int main() {
         "EAresBoolSettingName::HoldInputForSniperScopes=True\n"
         "EAresBoolSettingName::ToggleCrouch=True\n"
         "EAresBoolSettingName::LeftHanded=True\n"
+        "EAresBoolSettingName::MouseWheelWrapsInventory=True\n"
         "EAresBoolSettingName::ShowBulletTracers=False\n"
         "EAresIntSettingName::ColorBlindMode=2\n"
         "EAresStringSettingName::SavedCrosshairProfileData=" + escapedProfiles + "\n");
@@ -87,6 +88,9 @@ int main() {
         "  \"actionMappings\": [\n"
         "    {\"name\": \"Jump\", \"bindIndex\": 1, \"key\": \"MouseScrollDown\"},\n"
         "    {\"name\": \"EquipLastUsed\", \"bindIndex\": 0, \"key\": \"MouseScrollUp\"},\n"
+        "    {\"name\": \"PrevWeapon\", \"bindIndex\": 0, \"key\": \"LeftBracket\"},\n"
+        "    {\"name\": \"NextWeapon\", \"bindIndex\": 0, \"key\": \"None\"},\n"
+        "    {\"name\": \"NextWeapon\", \"bindIndex\": 1, \"key\": \"RightBracket\"},\n"
         "    {\"name\": \"Activate_Level\", \"bindIndex\": 0, \"key\": \"G\"},\n"
         "    {\"name\": \"UseAlternateObject\", \"bindIndex\": 1, \"key\": \"ThumbMouseButton\"},\n"
         "    {\"name\": \"Activate_GrenadeAbility\", \"bindIndex\": 0, \"key\": \"T\"},\n"
@@ -152,6 +156,8 @@ int main() {
             && s.keys.t[ActSpike][0] == '4' && s.keys.t[ActSpike][1] == VK_XBUTTON1
             && s.keys.t[ActAbilityQ][0] == VK_XBUTTON2 && s.keys.t[ActInspect][0] == 0
             && s.keys.t[ActForward][0] == 'Z');
+        verifies("next and previous weapon", s.keys.t[ActNextWeapon][0] == 0 && s.keys.t[ActNextWeapon][1] == VK_OEM_6
+            && s.keys.t[ActPreviousWeapon][0] == VK_OEM_4 && s.cycleWraps == 1);
         verifies("the key of a single agent is left out", s.keys.t[ActReload][0] == 'R');
         verifies("names of the game: ability C, shop, scoreboard and chat", s.keys.t[ActAbilityC][0] == 'T' && s.keys.t[ActShop][0] == 'N'
             && s.keys.t[ActScoreboard][0] == VK_CAPITAL && s.keys.t[ActChat][0] == 'U');
@@ -169,13 +175,13 @@ int main() {
         Settings s;
         s.adsSens = s.scopeSens = .5f;
         s.toggleAim = s.toggleScope = s.tracers = s.blood = 0;
-        s.toggleCrouch = s.toggleWalk = s.leftHanded = s.autoEquip = s.outlineColor = 1;
+        s.toggleCrouch = s.toggleWalk = s.leftHanded = s.autoEquip = s.cycleWraps = s.outlineColor = 1;
         s.crosshairs[0].name = "KeepMe";
         ValorantImport res;
         std::string err;
         verifies("what is missing is the standard of the game", importValorantConfig(s, oldAcct, res, err) && nearby(s.sens, .95f)
             && s.adsSens == 1 && s.scopeSens == 1 && s.toggleAim == 1 && s.toggleScope == 1 && s.tracers == 1 && s.blood == 1
-            && s.toggleCrouch == 0 && s.toggleWalk == 0 && s.leftHanded == 0 && s.autoEquip == 0 && s.outlineColor == 0);
+            && s.toggleCrouch == 0 && s.toggleWalk == 0 && s.leftHanded == 0 && s.autoEquip == 0 && s.cycleWraps == 0 && s.outlineColor == 0);
         verifies("no saved crosshair and no keys: the ones here stay", s.crosshairs[0].name == "KeepMe" && res.crosshairs == 0 && res.keys == 0);
 
         writeFile(oldAcct / L"WindowsClient" / L"BackupKeybinds.json", "{}");

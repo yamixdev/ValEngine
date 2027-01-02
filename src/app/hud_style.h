@@ -2,6 +2,7 @@
 // changes everywhere. No boxes or backgrounds: the pieces float on the screen.
 #pragma once
 #include <imgui.h>
+#include "game/ui/language.h"
 #include <string>
 #include <vector>
 
@@ -18,8 +19,13 @@ namespace hud {
     void loadFonts();  // once per ImGui context: startup face, fallback symbols and heavy numbers
     // Adds only missing glyphs, preferring a Cyrillic face that matches the original style.
     void mergeSymbols(float size, FallbackStyle style = FallbackStyle::Default);
+    ImFont* codeFont();  // with every letter as wide, for code
+    bool canDisplay(Language language);
+    std::vector<std::string> languageNames();
+    void mergeChinese(float size, bool bold = false, ImFont* input = nullptr);
 
     // Everything goes to the background list, over the world and under the windows, unless another list is given.
+    float paragraph(ImDrawList* list, ImFont* font, float size, ImVec2 at, float wrap, const std::string& text, ImU32 color);
     void draw(Font font, ImVec2 center, float size, ImU32 color, const char* text, ImDrawList* list = nullptr);
     void drawLeft(Font font, ImVec2 left, float size, ImU32 color, const char* text);  // left: where it starts, at half its height
     std::string shortened(std::string text, float size, float width);  // cut with "..." where it would pass the width

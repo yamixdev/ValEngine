@@ -127,13 +127,17 @@ std::unique_ptr<SurfaceSounds::Event> SurfaceSounds::read(const std::filesystem:
     }
     for (int w : which)
         if (w < -1 || w >= int(e->sounds.size())) return std::make_unique<Event>();
+    // the impacts of bullets: 25 at once in the game, fewer on metal and on snow
+    if (file.stem().string().find("Bullet_Impact") != std::string::npos)
+        for (size_t s = 0; s < which.size(); s++)
+            if (which[s] >= 0) e->sounds[size_t(which[s])].most = s == 5 ? 6 : s == 10 ? 8 : 25;
     e->which = std::move(which);
     return e;
 } catch (const std::exception&) {
     return std::make_unique<Event>();
 }
 
-void SurfaceSounds::play(Sound& sound, const Line& line, int surface, float dist, float side,
+void SurfaceSounds::play(Sound& sound, const Line& line, int surface, float dist, const Direction& toward,
     const Muffle& muffle) {
     const auto e = events_.find(line.event);
     if (e == events_.end() || surface < 0 || size_t(surface) >= e->second->which.size()) return;
@@ -143,7 +147,7 @@ void SurfaceSounds::play(Sound& sound, const Line& line, int surface, float dist
     SoundEvent& s = e->second->sounds[size_t(w)];
     const auto profile = line.kind == "impact" || line.kind == "knife" ? AudioProfile::Impact : AudioProfile::Standard;
     if (dist < 0) sound.play(s, 0, false, 1, AudioBus::Effects, profile);
-    else sound.playDistant(s, e->second->curves[size_t(w)], dist, side, muffle, AudioBus::Effects, profile);
+    else sound.playDistant(s, e->second->curves[size_t(w)], dist, toward, muffle, AudioBus::Effects, profile);
 }
 
 Muffle SurfaceSounds::muffle(const std::string& event, float dist, float detour) const {
@@ -161,26 +165,26 @@ void SurfaceSounds::step(Sound& sound, Foot foot, int surface, const std::string
             play(sound, q, surface);
 }
 
-void SurfaceSounds::stepOf(Sound& sound, const std::string& agent, Foot foot, int surface, float dist, float side,
+void SurfaceSounds::stepOf(Sound& sound, const std::string& agent, Foot foot, int surface, float dist, const Direction& toward,
     float detour) {
     if (foot == Foot::None) return;
     for (Line q : lines_)
         if (q.kind == "agent" && q.who == agent && q.moment == momentOf(foot)) {
             const Muffle m = muffle(q.event, dist, detour);
             q.event += kEnemy;
-            play(sound, q, surface, dist, side, m);
+            play(sound, q, surface, dist, toward, m);
         }
 }
 
 // The game plays two sounds: the one of the knife and the one every knife shares, which is the one of a bullet on the first wall.
 void SurfaceSounds::knife(Sound& sound, const std::string& event, int surface, float dist) {
     play(sound, {"knife", {}, "hit", event}, surface, dist);
-    impact(sound, Touch::First, surface, dist, 0);
+    impact(sound, Touch::First, surface, dist, {});
 }
 
-void SurfaceSounds::impact(Sound& sound, Touch::Kind kind, int surface, float dist, float side) {
+void SurfaceSounds::impact(Sound& sound, Touch::Kind kind, int surface, float dist, const Direction& toward) {
     if (dist > kHeard) return;
     const std::string category = std::to_string(categoryOf(kind));
     for (const Line& q : lines_)
-        if (q.kind == "impact" && q.who == category) play(sound, q, surface, dist, side);
+        if (q.kind == "impact" && q.who == category) play(sound, q, surface, dist, toward);
 }

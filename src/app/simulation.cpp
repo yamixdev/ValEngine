@@ -1,6 +1,7 @@
 // Keys, player movement and weapon, once per frame.
 #include "app/app.h"
 #include "app/key_poll.h"
+#include "game/ui/language.h"
 #include <algorithm>
 #include <cmath>
 #include <utility>
@@ -31,8 +32,10 @@ void App::readKeys() {
         ImGui::GetIO().ClearInputMouse();
     }
     windowWasOpen = isOpen;
-    // Menus and rebinding can read arbitrary keys. In a game only bindings and fixed drill shortcuts consume them.
-    pollPhysicalKeys(pressed, settings.keys.t, DrillEditor::shortcuts(), !test.on && ui.focused, isOpen || ui.captureAction >= 0,
+    // Menus, rebinding and active Lua mods can read arbitrary keys (ModBridge::rawDown).
+    // Only the ordinary, mod-free match uses the sparse physical snapshot.
+    pollPhysicalKeys(pressed, settings.keys.t, DrillEditor::shortcuts(), !test.on && ui.focused,
+        isOpen || ui.captureAction >= 0 || !mods.live.empty(),
         [](int k) { return (GetAsyncKeyState(k) & 0x8000) != 0; });
     for (int q = 0; q < 2; q++) {
         const long turns = std::exchange(ui.wheel[q], 0);
@@ -56,8 +59,11 @@ void App::readKeys() {
     }
     wasValid = valid;
     if (clicked[ActChat] && chatShows()) chatOpen = !chatOpen;
+    modKeys();
+    if (pressed[VK_LBUTTON] || pressed[VK_RBUTTON]) ui.captureRest = ui.captureRest ? 3 : 0;
+    else if (ui.captureRest) ui.captureRest--;
     if (ui.captureAction >= 0) captureKey();
-    if (!ui.menuOpen && hasWeapons && clicked[ActShop]) ui.shopOpen = !ui.shopOpen && !editor;
+    if (!ui.menuOpen && hasWeapons && clicked[ActShop]) ui.shopOpen = !ui.shopOpen && !editor && mayBuy();
 }
 
 // Choosing a key in the menu: waits for everything to be released and takes the first.
@@ -69,8 +75,11 @@ void App::captureKey() {
     if (!ui.menuOpen) ui.captureAction = -1;
     else if (!ui.captureReleased) ui.captureReleased = !which;
     else if (which) {
-        settings.keys.bind(ui.captureAction, ui.captureSlot, which);
+        if (ui.captureAction < kActionCount) settings.keys.bind(ui.captureAction, ui.captureSlot, which);
+        else if (const ModFile* f = modFile(mods.open))  // of a mod
+            if (const ModOption* o = f->option(mods.keyOf)) setMod(*f, *o, float(which));
         ui.captureAction = -1;
+        ui.captureRest = 3;
     }
 }
 
@@ -87,12 +96,14 @@ Command App::handsCommand() {
     c.crouch = crouches.step(valid[ActCrouch], settings.toggleCrouch > 0);
     if (clicked[ActJump] && alive) jumpRequested = true;
     if (hasWeapons && !request.reading && alive && defuse.since < 0 && !(usesAbilities() && abilities->blocksWeapons())) {
+        const int turn = int(clicked[ActNextWeapon]) - int(clicked[ActPreviousWeapon]), wanted = turn
+            ? slotAfter(hand, turn, settings.cycleWraps > 0, {!loadout[0].empty(), !loadout[1].empty(), true}) : -1;
         for (int q = 0; q < 2; q++)
-            if (clicked[size_t(ActPrimary + q)] && hand != q) {
+            if ((clicked[size_t(ActPrimary + q)] || wanted == q) && hand != q) {
                 use(loadout[size_t(q)], skinInUse[loadout[size_t(q)]]);
                 break;
             }
-        if (clicked[ActMelee]) hand = 2;
+        if (clicked[ActMelee] || wanted == 2) hand = 2;
         else if (clicked[ActLastWeapon]) {
             // with an ability in the hands, the last weapon is the one that was there before it
             const int last = usesAbilities() && abilityTook ? abilityHand : lastHand;
@@ -121,13 +132,27 @@ Command App::testCommand() {
 
 void App::simulate() {
     Command c = hands ? handsCommand() : testCommand();
-    bots.rules = mode->botRules(settings, alive);
+    bots.rules = modded(mode->botRules(settings, alive));
     if (test.on) rhythm ? testRhythm() : testHunt();
     c.yaw = yaw;
+    c.pitch = pitch;
     if (drill) c = drill->steer(c);
     stepTime += dt;
     abilityKeys();
+    ropeKey();
     MovementSettings mov = settings.mov;
+    // faster, it also needs the push to get there and the brakes to stop
+    if (const float fast = mods.rules[RuleSpeed]; fast > 1) mov.acceleration *= fast, mov.braking *= fast, mov.minFriction *= fast;
+    mov.acceleration *= mods.rules[RuleAcceleration];
+    for (float* f : {&mov.friction, &mov.minFriction, &mov.braking}) *f *= mods.rules[RuleFriction];
+    mov.airFactor *= mods.rules[RuleAirControl];
+    mov.airLimit *= mods.rules[RuleAirControl];
+    // higher, with the same gravity
+    mov.jumpHeight *= mods.rules[RuleJump];
+    mov.jumpTime *= std::sqrt(mods.rules[RuleJump]);
+    mov.crouchedHeight *= mods.rules[RuleCrouchHeight];
+    mov.crouchFactor *= mods.rules[RuleCrouchSpeed];
+    bots.overlooks = mods.rules[RuleOverlooked] > 0;
     if (abilityInHand()) mov.weaponFactor = abilities->weaponFactor();
     else if (hand == 2) mov.weaponFactor = knife.ready() ? knife.speed() : 1;
     else if (weapon.ready())
@@ -139,19 +164,39 @@ void App::simulate() {
         previousPlayer = player;
         c.jump = std::exchange(jumpRequested, false);
         const auto others = botsActive() ? bots.bodies() : std::vector<OtherBody>{};
+        modNow("on_step", kStep);
+        if (ownMovement()) {
+            stepAbilities(c);
+            if (drill) drill->confine(player);
+            if (player.onGround) mods.floor = player.pos.z;
+            if (botsActive()) bots.step(world, player, settings.mov);
+            else bots.stepFallen(world, player, kStep);
+            continue;
+        }
+        mods.floor = -1e9f;
         holdDefuse(c);
+        if (portals.holds()) {
+            // Buff_TeleportSickness
+            c.forward = c.side = 0;
+            c.jump = false;
+        }
         Command pushed = c;
         pushAbilities(pushed, kStep);
         stepMovement(player, pushed, mov, world, kStep, &others);
         stepAbilities(pushed);
         if (drill) drill->confine(player);
-        playSteps(mov);
+        playSteps(c, mov);
+        stepPortals();
         if (botsActive()) bots.step(world, player, settings.mov);
+        else bots.stepFallen(world, player, kStep);
     }
     feelExplosion();
     leaveFallZones();
     stepParts();
+    lightPortals();
+    showCrossings();
     lookAhead(c, mov);
+    stepRopes();
     if (steps) measures.stepMs = (now() - before) * 1000 / steps;
     measures.peakSpeed = std::max(measures.peakSpeed, horizontalSpeed(player));
 }
@@ -159,6 +204,10 @@ void App::simulate() {
 // The camera does not wait for the next step: it follows the player moved by the time that is still to simulate.
 void App::lookAhead(Command c, const MovementSettings& mov) {
     shown = player;
+    if (ownMovement()) {
+        shown.pos = previousPlayer.pos + (player.pos - previousPlayer.pos) * float(stepTime / kStep);
+        return;
+    }
     if (stepTime <= 0) return;
     c.jump = jumpRequested;
     if (defuse.since >= 0 && defuse.leaves < 0) {
@@ -173,35 +222,60 @@ void App::lookAhead(Command c, const MovementSettings& mov) {
 
 // otherwise: when there is no ground below
 int App::surfaceUnder(const Vec3& feet, int otherwise) const {
+    // UFootstepsComponent::PlayFootstepSound: a line from above the feet, at the triangles of what stops a character
+    constexpr float kAbove = 20, kBelow = 120;
+    constexpr int kSnow = 10;  // DefaultPhysMaterialName: the invisible floors of Icebox. Where a floor with a type is seen, that one: our choice.
+    if (level.hasMap && !level.isBackdrop && level.map.steps.any()) {
+        const Vec3 top = feet + Vec3{0, 0, kAbove}, bottom = feet - Vec3{0, 0, kBelow};
+        const RayHit step = level.map.steps.stepUnder(top, bottom, World::kUntyped), part = level.world().raycast(top, bottom, true);
+        if (part.found && part.part >= 0 && (!step.found || part.t < step.t)) return part.surface;
+        if (!step.found) return otherwise;
+        if (step.surface != World::kUntyped) return step.surface;
+        const int visibleSurface = level.world().raycast(top, bottom).surface;
+        return visibleSurface ? visibleSurface : kSnow;
+    }
     constexpr int kFlesh = 9;  // EAresSurfaceType: the food of the market, which has no step
     // what is drawn under the feet; where there is only an invisible floor, or food lying on it, that one
     const Vec3 from = feet + Vec3{0, 0, 20}, until = feet - Vec3{0, 0, 60};
     RayHit ground = level.world().raycast(from, until);
     if (!ground.found || ground.surface == kFlesh) ground = level.world().raycast(from, until, true);
-    const RayHit wet = level.puddles.raycast(from, until);
-    // water covers the ground it is over; under a floor nobody steps on it
-    if (wet.found && (!ground.found || (wet.t - ground.t) * 80 < 1)) return wet.surface;
     return ground.found ? ground.surface : otherwise;
 }
 
-void App::playSteps(const MovementSettings& mov) {
-    const Foot foot = footsteps.step(previousPlayer, player, mov, kStep);
+void App::playSteps(const Command& c, const MovementSettings& mov) {
+    const Foot foot = footsteps.step(previousPlayer, player, c, mov, kStep);
     if (foot == Foot::None || !alive) return;
     groundSurface = surfaceUnder(player.pos, groundSurface);
     if (hasSound) surfaceSounds.step(sound, foot, groundSurface, hand == 2 ? kKnife : weapon.name());
 }
 
-// Fall zone of the map, or below all of them: back to the spawn.
+// A fall zone of the map kills (BP_PlayerKillVolume). Below all of them, out of the map: back to the spawn.
 void App::leaveFallZones() {
     const Vec3& p = player.pos;
     bool fell = false;
     float bottom = level.start.pos.z - 2500;
-    for (const Box& q : level.map.fallZones) {
-        bottom = std::min(bottom, q.min.z);
-        fell |= p.x > q.min.x && p.x < q.max.x && p.y > q.min.y && p.y < q.max.y && p.z < q.max.z
-            && p.z + player.height > q.min.z;
+    for (const FallZone& q : level.map.fallZones) {
+        bottom = std::min(bottom, q.minZ);
+        // their boxes are bigger than they are. Who is moved by a mod gets anywhere, and only falls by really going down into one
+        fell |= q.touches(p, player.height) && !(ownMovement() && p.z > mods.floor - 200);
     }
-    if (fell || p.z < bottom) backToStart();
+    if (life <= 0 || (!fell && p.z >= bottom)) return;
+    endFall();
+    if (!fell) {
+        backToStart();
+        return;
+    }
+    dieOfMap("Fall");
+}
+
+// Of what the map does, and nobody else.
+void App::dieOfMap(const std::string& by) {
+    life = 0;
+    if (player.rope) letGo(player);
+    die(Body, {std::cos(yaw), std::sin(yaw), 0});
+    if (narrates()) narrator.say(sound, narration.died());
+    chat.say(ChatLog::Channel::Match, by == "Fall" ? tr("Killed by the fall") : tr("Killed by the door"), time);
+    gameHud.killed({fighter(-1), fighter(-1), "Fall"}, time);
 }
 
 void App::placeCamera() {
@@ -222,9 +296,10 @@ void App::placeCamera() {
     camera.tilt = std::min(pitch + recoil.vertical * .0174532925f, 1.553f);
     camera.fovH = zoomedFov();
     if (bots.fallen) leaveBody();
+    modCamera();
 }
 
-float App::zoomedFov() const { return 2 * std::atan(std::tan(103 * .00872664626f) / weapon.zoom()) * 57.2957795f; }
+float App::zoomedFov() const { return 2 * std::atan(std::tan(103 * .00872664626f) / weapon.zoom()) * 57.2957795f * mods.rules[RuleFov]; }
 
 namespace {
     // The path of the camera is the one of the game (DeathCameraSettings), in less time than the 1 s it takes and the 2.5 s until black. How far it goes comes from the only death of the game that
@@ -250,6 +325,7 @@ void App::leaveBody() {
 }
 
 float App::darkness() const {
+    if (test.dieAt > 0) return 0;  // to see the body
     return bots.fallen ? std::clamp((bots.fallen->tDeath - kDarkFrom) / kDarkTime, 0.f, 1.f) : 0;
 }
 
@@ -266,6 +342,7 @@ WeaponButtons App::handsButtons(bool fire) const {
 }
 
 void App::updateWeapons() {
+    shotErrors.advance(dt);
     changeHand();
     const World& world = level.world();
     const bool fire = !(drill && drill->holds()) && (test.on ? testFires() : !ui.shopOpen && valid[ActFire]);
@@ -278,8 +355,9 @@ void App::updateWeapons() {
     if (!fire) triggerReleased = true;
     const WeaponButtons buttons = test.on && test.keys.empty() ? testButtons(fire) : handsButtons(fire);
     const auto state = [&](float weaponSpeed) {
-        return ShotState{horizontalSpeed(player) / (settings.mov.maxSpeed * weaponSpeed), player.onGround,
-            player.height < settings.mov.height - 1, false};
+        const float speed = player.rope ? std::sqrt(dot(player.vel, player.vel)) : horizontalSpeed(player);
+        return ShotState{.speed = speed / (settings.mov.maxSpeed * weaponSpeed), .onGround = player.onGround,
+            .crouched = player.height < settings.mov.height - 1, .onRope = player.rope != nullptr};
     };
     weapon.walking = shown.vel;
     weapon.slowly = knife.slowly = slowly;
@@ -291,19 +369,26 @@ void App::updateWeapons() {
     if (usesAbilities()) handsPace = horizontalSpeed(player) / (most * abilities->weaponFactor());
     playAbilities();
     const bool free = defuse.since < 0 && !abilityInHand();
+    const Aim from = aim();
+    weapon.rates = mods.rules[RuleFireRate];
+    weapon.recoils = mods.rules[RuleRecoil];
+    weapon.spreads = mods.rules[RuleSpread];
+    weapon.reloads = mods.rules[RuleReload];
+    weapon.mutesShots = mods.rules[RuleMuteWeapon] > 0;
     if (hand == 2 && knife.ready() && free) {
         knife.walking = shown.vel;
-        knifeEye = camera.eye;
-        knifeDir = {std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)};
-        knife.update(dt, buttons, state(knife.speed()), camera.eye, yaw, pitch, world, sound);
+        knifeEye = from.eye;
+        knifeDir = {std::cos(from.yaw) * std::cos(from.pitch), std::sin(from.yaw) * std::cos(from.pitch), std::sin(from.pitch)};
+        knife.update(dt, buttons, state(knife.speed()), from.eye, from.yaw, from.pitch, world, sound);
     }
-    weapon.infiniteReserve = mode->endlessReserve(settings);
-    if (mode->endlessMagazine(settings) && weapon.ready()) weapon.bullets = weapon.num().magazine;
+    weapon.infiniteReserve = mode->endlessReserve(settings) || mods.rules[RuleInfiniteReserve] > 0;
+    if ((mode->endlessMagazine(settings) || mods.rules[RuleInfiniteAmmo] > 0) && weapon.ready()) weapon.bullets = weapon.num().magazine;
     if (hand != 2 && free)
-        weapon.update(dt, buttons, state(weapon.ready() ? weapon.num().speed : settings.mov.weaponFactor), camera.eye, yaw, pitch,
+        weapon.update(dt, buttons, state(weapon.ready() ? weapon.num().speed : settings.mov.weaponFactor), from.eye, from.yaw, from.pitch,
             world, sound);
     else
         weapon.rest(dt);
+    modShots();
     // the scope that has just opened or closed is of this same image: one frame late, the weapon came back with the view still zoomed
     if (!bots.fallen) camera.fovH = zoomedFov();
     // looking for the sun through a whole map is slow: again only after some steps

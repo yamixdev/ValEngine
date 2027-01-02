@@ -164,6 +164,7 @@ sealed partial class Weapon {
 
     void WriteSounds(BinaryWriter w, List<string> sounds, bool enemy = false) { if (!Check) SaveSounds(game, w, sounds, enemy); }
 
+    // what not every voice has comes after a negative number, in the place of how many variants there are
     static void WriteVoices(BinaryWriter w, List<Sounds.Voice> voices) {
         w.Write(voices.Count);
         foreach (var v in voices) {
@@ -177,6 +178,7 @@ sealed partial class Weapon {
                 w.Write(v.Crosses);
                 w.Write(v.Times);
             }
+            if (v.Hrtf) w.Write(-2);
             w.Write(v.Variants.Count);
             foreach (var x in v.Variants) {
                 w.Write(x.Channels);

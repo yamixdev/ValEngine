@@ -2,6 +2,7 @@
 // shows what just came, which fades; open, everything there is and, below, the bar where one types in the game.
 #include "app/game_hud/game_hud.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include <algorithm>
 #include <cmath>
 #include <vector>

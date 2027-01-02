@@ -2,6 +2,7 @@
 // changes, whatever the mode; whoever adds something to say calls chat.say from anywhere.
 #include "app/app.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include "app/locale_diagnostic.h"
 #include "game/modes/ranks.h"
 #include <algorithm>
@@ -28,21 +29,21 @@ namespace {
 
 void App::startChat() {
     chat.keepIn(test.on ? test.folder / L"chat.txt" : dataFolder / L"chat.log");
-    chat.say(Channel::System, "ValEngine " + options.version + loc::tr(" on ") + textOf(level.name), time);
+    chat.say(Channel::System, "ValEngine " + options.version + loc::tr(" on ") + (inEnglish() ? mapName(level.name) : levelTitle()), time);
 }
 
 void App::chatDrill() {
     static constexpr const char* kAmmo[]{"endless magazine", "endless ammo, with reloading", "ammo as in a match"};
     const std::string rank = loc::tr(kRanks[size_t(settings.botsRank)].name);
-    const std::string bots = loc::russian() ? "сложность ботов: " + rank + ", " : rank + " bots, ";
-    chat.say(Channel::Match, drillTitle + ", " + bots + loc::tr(kAmmo[std::clamp(int(settings.drillAmmo), 0, 2)]), time);
+    const std::string botDifficulty = loc::russian() ? "сложность ботов: " + rank + ", " : rank + " bots, ";
+    chat.say(Channel::Match, drillTitle + ", " + botDifficulty + loc::tr(kAmmo[std::clamp(int(settings.drillAmmo), 0, 2)]), time);
 }
 
 // The numbers since the round, or the match, began.
 std::string App::chatNumbers(double seconds) const {
     const Scoreboard &s = scoreboard, &b = chatFrom.board;
     const int kills = s.kills - b.kills, hits = s.hits - b.hits;
-    return loc::count(kills, "kill", "kills", "убийство", "убийства", "убийств") + line(", %d%% accuracy, %d%% HS, ", percent(hits, s.shots - b.shots), percent(s.head - b.head, hits))
+    return loc::count(kills, "kill", "kills", "убийство", "убийства", "убийств") + line(loc::tr(", %d%% accuracy, %d%% HS, "), percent(hits, s.shots - b.shots), percent(s.head - b.head, hits))
         + minutes(seconds);
 }
 
@@ -57,8 +58,8 @@ void App::chatDeath(const BotShot& b) {
     static constexpr const char* kWhere[]{"head", "body", "legs"};
     const GameHud::Fighter f = fighter(b.agent);
     const std::string name = f.face.empty() && f.name == "Bot" ? loc::tr("Bot") : f.name;
-    chat.say(Channel::Match, loc::tr("Killed by ") + name + loc::tr(" with the ") + gunName(b.gun)
-        + line(": %d to the %s, %dm", int(std::lround(b.damage)), loc::tr(kWhere[b.region == Head ? 0 : b.region == Leg ? 2 : 1]), int(std::lround(b.dist / 100))), time);
+    chat.say(Channel::Match, loc::tr("Killed by ") + name + loc::tr(" with the ") + tr(gunName(b.gun))
+        + line(loc::tr(": %d to the %s, %dm"), int(std::lround(b.damage)), loc::tr(kWhere[b.region == Head ? 0 : b.region == Leg ? 2 : 1]), int(std::lround(b.dist / 100))), time);
 }
 
 void App::updateChat() {
@@ -135,7 +136,7 @@ void App::chatReaders() {
         if (!chatSkins) chatSkins = chat.say(Channel::System, now, time, true);
         else chat.change(chatSkins, Channel::System, now, time, true);
     } else if (chatSkins) {
-        const std::string count = line("%d of %d skins", p.doneCount, p.total);
+        const std::string count = line(tr("%d of %d skins"), p.doneCount, p.total);
         chat.change(std::exchange(chatSkins, 0), extracting == 1 && !p.failures ? Channel::System : Channel::Warning,
             extracting == 1 ? loc::tr("Ready: ") + count + (p.failures ? line(", %d failed (extraction.log)", p.failures) : "") : loc::tr("Stopped reading: ") + count, time, false);
     }
@@ -143,7 +144,7 @@ void App::chatReaders() {
 
 void App::chatErrors() {
     const std::pair<const char*, const std::string*> all[]{{"Weapon", &weaponError}, {"Knife", &knifeError}, {"Bots", &botsError}, {"Bullet marks", &impactsError},
-        {"Kill banner", &bannerError}, {"Interface", &hudError}, {"Spike", &spikeError}, {"Abilities", &abilitiesError}, {"Sound", &soundError}};
+        {"Kill banner", &bannerError}, {"Interface", &hudError}, {"Spike", &spikeError}, {"Deathmatch", &deathmatchError}, {"Abilities", &abilitiesError}, {"Sound", &soundError}};
     for (const auto& [name, error] : all)
         if (std::string& before = chatTold[name]; before != *error) {
             before = *error;
@@ -162,7 +163,7 @@ void App::chatErrors() {
     if (frameGap > kLongFrame && time - chatCalm > 1 && time - chatStopped > kBetweenStops) {
         chatStopped = time;
         const Vec3 p = player.pos;
-        chat.say(Channel::Warning, line("The game stopped for %d ms, at %d %d %d", int(std::lround(frameGap * 1000)), int(p.x), int(p.y), int(p.z)), time);
+        chat.say(Channel::Warning, line(tr("The game stopped for %d ms, at %d %d %d"), int(std::lround(frameGap * 1000)), int(p.x), int(p.y), int(p.z)), time);
     }
 }
 
@@ -176,13 +177,14 @@ void App::chatRounds() {
         const std::string news = drill->news().text;
         if (std::exchange(chatFrom.news, news) != news && !news.empty()) {
             const auto score = drill->score();
-            chat.say(Channel::Match, std::string(drill->news().good ? loc::tr("Round won") : loc::tr("Round lost")) + (score ? line(" %d-%d", score->first, score->second) : "") + ": " + chatNumbers(matchTime - chatFrom.at), time);
+            if (deathmatch()) chat.say(Channel::Match, drillTitle + ": " + tr(news) + ", " + chatNumbers(matchTime - chatFrom.at), time);
+            else chat.say(Channel::Match, std::string(drill->news().good ? tr("Round won") : tr("Round lost")) + (score ? line(" %d-%d", score->first, score->second) : "") + ": " + chatNumbers(matchTime - chatFrom.at), time);
         }
     }
     if (rhythm)
         if (const bool ended = rhythm->ended(); std::exchange(chatFrom.songEnded, ended) != ended && ended) {
             const RhythmStage::Standing s = rhythm->standing();
-            chat.say(Channel::Match, s.title + line(": %d points, %.1f%% accuracy, best combo %d, %d missed", s.score, s.accuracy * 100, s.bestCombo, s.misses), time);
+            chat.say(Channel::Match, s.title + line(tr(": %d points, %.1f%% accuracy, best combo %d, %d missed"), s.score, s.accuracy * 100, s.bestCombo, s.misses), time);
         }
 }
 

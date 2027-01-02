@@ -72,7 +72,7 @@ Narration::Lines Narration::kill(const KillFacts& k) {
     kills_++;
     Lines r;
     const auto speaks = [&](VoiceLine l) { if (!k.skinSpeaks) r.push_back(std::move(l)); };
-    const int turn = k.left < 0 ? (kills_ - 1) % kTeam + 1 : kills_;
+    const int turn = k.streak > 0 ? k.streak : k.left < 0 ? (kills_ - 1) % kTeam + 1 : kills_;
     if (k.left == 0 && !k.wins) {
         const char* times = turn == 3 ? "triple" : turn == 4 ? "quadra" : turn == kTeam ? "ace" : k.knife ? "knife" : "kill";
         speaks(agent({times, "kill"}));

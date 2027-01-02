@@ -1,6 +1,7 @@
 // The top of the screen (GameInfoHUD) and the scoreboard (scoreboardContent) of the game.
 #include "app/game_hud/game_hud.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -8,7 +9,7 @@
 
 namespace {
     constexpr HudColor kWhite, kAllyBar{.1333f, .5412f, .3961f, .375f}, kEnemyBar{.8745f, .1059f, .0941f, .375f}, kLow{.8745f, .1059f, .0941f};
-    constexpr HudColor kBoard{.013f, .0168f, .0212f, .6f}, kRow{.013f, .0168f, .0212f, .4f}, kAllyRow{.0931f, .7305f, .552f, .702f};
+    constexpr HudColor kBoard{.013f, .0168f, .0212f, .6f}, kRow{.013f, .0168f, .0212f, .4f}, kAllyRow{.0931f, .7305f, .552f, .702f}, kEnemyRow{.8745f, .1059f, .0941f, .55f};
     constexpr HudColor kText{.8469f, .8469f, .8469f}, kMe{.8148f, .8469f, .305f}, kNone{0, 0, 0, 0};
     constexpr float kClockSpacing = -2, kTitleSpacing = 1;
     constexpr size_t kSeats = 5;  // of each team
@@ -71,63 +72,81 @@ void GameHud::drawTop(const Top& top) {
         art.image("spike_planted", {center - kSpike / 2, 49 - kSpike / 2}, {kSpike, kSpike});
         return;
     }
+    drawClock(top.clock);
+}
+
+void GameHud::drawClock(double left) {
+    const float center = art.width() / 2;
     const HudColor glass = kWhite.faded(.35f);
     art.piece("top_clock", {center - 62, 17}, {32, 64}, glass, false);
     art.rect({center - 30, 26.75f}, {60, 44.5f}, glass);
     art.piece("top_clock", {center + 30, 17}, {32, 64}, glass, true);
     char clock[16];
-    const int seconds = int(std::max(top.clock, 0.));
+    const int seconds = int(std::max(left, 0.));
     std::snprintf(clock, sizeof clock, "%d:%02d", seconds / 60, seconds % 60);
     art.centered(HudArt::Regular, 28, {center + 2, 51}, clock, HudColor{0, 0, 0, .2f}, kNone, kClockSpacing);
     art.centered(HudArt::Regular, 28, {center, 49}, clock, kWhite, kNone, kClockSpacing);
 }
 
-// scoreboardHeader, scoreboardPlayerCardAllyExtended3 and the line that closes the panel, with the player alone in it
-void GameHud::drawBoard(const Board& board) {
+// scoreboardHeader, scoreboardPlayerCardAllyExtended3 and the line that closes the panel, with a row for each one
+void GameHud::drawBoard(const std::vector<Board>& rows) {
+    if (rows.empty()) return;
     constexpr float kWidth = 776, kHead = 30, kCard = 34, kFoot = 20, kPortrait = 71, kColumns = 242;
-    const float left = art.width() / 2 - kWidth / 2, top = 534 - (kHead + kCard + kFoot) / 2, row = top + kHead, foot = row + kCard;
+    const float all = kCard * float(rows.size());
+    const float left = art.width() / 2 - kWidth / 2, top = 534 - (kHead + all + kFoot) / 2, first = top + kHead, foot = first + all;
     const auto line = [&](float y) {
         art.rect({left, y}, {kWidth, 1}, kWhite.faded(.5f));
         art.rect({left, y}, {4, 1}, kWhite);
         art.rect({left + kWidth - 4, y}, {4, 1}, kWhite);
     };
+    // the colors of the game alone cannot be read over a bright map: ours, a dark back under all of them
+    art.rect({left, top}, {kWidth, kHead + all + kFoot}, {.013f, .0168f, .0212f, .82f});
     art.rect({left, top}, {kWidth, kHead}, kBoard);
-    art.rect({left, row}, {kWidth, kCard}, kRow);
-    const auto band = [&](float x, float width, float alpha) {
-        art.rect({x, row}, {width, kCard}, kAllyRow.faded(board.alive ? alpha : alpha * .35f));
-    };
-    band(left, kPortrait, .69f);
-    band(left + kPortrait, kColumns - kPortrait, .557f);
+    art.rect({left, first}, {kWidth, all}, kRow);
     art.rect({left, foot}, {kWidth, kFoot}, kBoard);
-    line(row - 1);
-    line(foot);
-
-    const float shown = board.alive ? 1 : .5f, middle = row + kCard / 2;
-    const HudColor mine = kMe.faded(shown), text = kText.faded(shown);
-    art.image(art.find("face:" + board.face), {left + 1, row}, {kCard, kCard - 1}, kWhite.faded(shown));
-    const ImVec2 title = art.measure(HudArt::Medium, 9, loc::tr("NAME"), kTitleSpacing), name = art.measure(HudArt::Medium, 12, board.name);
-    art.centered(HudArt::Medium, 9, {left + 77 + title.x / 2, top + kHead / 2}, loc::tr("NAME"), kWhite, kNone, kTitleSpacing);
-    art.centered(HudArt::Medium, 12, {left + 75 + name.x / 2, middle}, board.name, mine);
-    float x = left + kColumns;
-    bool dark = false;
-    for (const Column& c : board.columns) {
-        band(x, c.width, std::exchange(dark, !dark) ? .3f : .5f);
-        art.centered(HudArt::Medium, 9, {x + c.width / 2, top + kHead / 2}, loc::tr(c.title), kWhite, kNone, kTitleSpacing);
-        const float each = c.width / float(std::max<size_t>(c.values.size(), 1));
-        for (size_t k = 0; k < c.values.size(); k++)
-            art.centered(HudArt::Medium, 11, {x + each * (float(k) + .5f), middle}, c.values[k], mine);
-        if (const HudImage* gun = art.find("gun:" + c.weapon)) {
-            // the weapon and, next to it, the shield
-            const float s = std::min({1.f, 108.8f / gun->w, 28 / gun->h});
-            const ImVec2 size{gun->w * s, gun->h * s};
-            art.image(gun, {x + (c.width - 30 - size.x) / 2, middle - size.y / 2}, size, text);
-            art.image("armor", {x + c.width - 25, middle - 10}, {20, 20}, text);
+    const ImVec2 title = art.measure(HudArt::Medium, 9, tr("NAME"), kTitleSpacing);
+    art.centered(HudArt::Medium, 9, {left + 77 + title.x / 2, top + kHead / 2}, tr("NAME"), kWhite, kNone, kTitleSpacing);
+    for (size_t r = 0; r < rows.size(); r++) {
+        const Board& board = rows[r];
+        const float row = first + kCard * float(r), shown = board.alive ? 1 : .5f, middle = row + kCard / 2;
+        const HudColor& team = board.me ? kAllyRow : kEnemyRow;
+        const auto band = [&](float x, float width, float alpha) {
+            art.rect({x, row}, {width, kCard}, team.faded(board.alive ? alpha : alpha * .35f));
+        };
+        band(left, kPortrait, .69f);
+        band(left + kPortrait, kColumns - kPortrait, .557f);
+        const HudColor mine = (board.me ? kMe : kText).faded(shown), text = kText.faded(shown);
+        art.image(art.find("face:" + board.face), {left + 1, row}, {kCard, kCard - 1}, kWhite.faded(shown));
+        const ImVec2 name = art.measure(HudArt::Medium, 12, board.name);
+        art.centered(HudArt::Medium, 12, {left + 75 + name.x / 2, middle}, board.name, mine);
+        float x = left + kColumns;
+        bool dark = false;
+        for (const Column& c : board.columns) {
+            band(x, c.width, std::exchange(dark, !dark) ? .3f : .5f);
+            if (!r) art.centered(HudArt::Medium, 9, {x + c.width / 2, top + kHead / 2}, tr(c.title), kWhite, kNone, kTitleSpacing);
+            const float each = c.width / float(std::max<size_t>(c.values.size(), 1));
+            for (size_t k = 0; k < c.values.size(); k++)
+                art.centered(HudArt::Medium, 11, {x + each * (float(k) + .5f), middle}, c.values[k], mine);
+            if (const HudImage* gun = art.find("gun:" + c.weapon)) {
+                // the weapon and, next to it, the shield
+                const float s = std::min({1.f, 108.8f / gun->w, 28 / gun->h});
+                const ImVec2 size{gun->w * s, gun->h * s};
+                art.image(gun, {x + (c.width - 30 - size.x) / 2, middle - size.y / 2}, size, text);
+                art.image("armor", {x + c.width - 25, middle - 10}, {20, 20}, text);
+            }
+            x += c.width;
         }
-        x += c.width;
+        if (r) art.rect({left, row}, {kWidth, 1}, kBoard);
     }
-    for (const float y : {row, foot - 1}) art.rect({left, y}, {kWidth, 1}, kMe);
-    for (const float side : {left, left + kWidth - 1}) art.rect({side, row}, {1, kCard}, kMe);
-    art.centered(HudArt::Regular, 9, {left + kWidth / 2, foot + kFoot / 2}, board.place, kWhite, kNone, kTitleSpacing);
+    line(first - 1);
+    line(foot);
+    for (size_t r = 0; r < rows.size(); r++) {
+        if (!rows[r].me) continue;
+        const float row = first + kCard * float(r);
+        for (const float y : {row, row + kCard - 1}) art.rect({left, y}, {kWidth, 1}, kMe);
+        for (const float side : {left, left + kWidth - 1}) art.rect({side, row}, {1, kCard}, kMe);
+    }
+    art.centered(HudArt::Regular, 9, {left + kWidth / 2, foot + kFoot / 2}, rows[0].place, kWhite, kNone, kTitleSpacing);
 }
 
 // The version of the client, in the corner of the screen
@@ -152,4 +171,33 @@ void GameHud::drawStats(const std::vector<std::pair<std::string, std::string>>& 
         art.text(HudArt::Bold, 10, {x + 2 + a.x, 8.5f - b.y / 2}, value, kValue);
         x += width + 10.5f;
     }
+}
+
+// FiringandMovementShotError, a PlayerFacingPerfGraphWrapper: the recent shots as stacked bars, movement error in blue below firing error in
+// yellow. Sizes, colours and letters are those of the widget; the graph itself is drawn by native code, so its insides were measured.
+void GameHud::drawShootingError(const ShootingErrorGraph& graph) {
+    constexpr HudColor kTitle{.8125f, .8125f, .8125f}, kLine{1, 1, 1}, kFiring{.8698f, .5283f, .0198f}, kMovement{.2396f, .8567f, 1};
+    constexpr float kFromRight = 315, kPlot = 122, kHeight = 44, kTop = 216, kBar = 4, kTitleHeight = 16, kFirst = 2, kSecond = 16.1f, kFloor = 23.8f;
+    const auto degrees = [](float v) {
+        char b[24];
+        std::snprintf(b, sizeof b, "%.2f\xC2\xB0", double(v));
+        return std::string(b);
+    };
+    const float left = art.width() - kFromRight, right = left + kPlot, box = kTop + kTitleHeight;
+    art.text(HudArt::Bold, 10, {left + .8f, kTop + 1}, tr("Shooting Error"), kTitle);
+    const float scale = graph.scale(), base = box + kHeight - 1, tall = kHeight - 2;
+    for (const ShotError& shot : graph.shots()) {
+        const float x = right - 1 - kBar - shot.age / ShootingErrorGraph::kHistory * (kPlot - 2 - kBar);
+        const float total = std::min(shot.total(), scale), movement = std::min(shot.movement, total);
+        const float low = movement / scale * tall, high = (total - movement) / scale * tall;
+        if (low > 0) art.rect({x, base - low}, {kBar, low}, kMovement);
+        if (high > 0) art.rect({x, base - low - high}, {kBar, high}, kFiring);
+    }
+    for (const float y : {box, box + kHeight - 1}) art.rect({left, y}, {kPlot, 1}, kLine);
+    for (const float x : {left, right - 1}) art.rect({x, box}, {1, kHeight}, kLine);
+    art.text(HudArt::Bold, 8, {left + .9f, box + kFirst}, degrees(scale), kLine);
+    art.text(HudArt::Bold, 8, {left + .9f, box + kFloor}, degrees(0), kLine);
+    const ShotError now = graph.current();
+    art.text(HudArt::Bold, 8, {right + 1.8f, box + kFirst}, degrees(now.firing), kFiring);
+    art.text(HudArt::Bold, 8, {right + 1.8f, box + kSecond}, degrees(now.movement), kMovement);
 }

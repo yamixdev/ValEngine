@@ -24,11 +24,13 @@ struct FakeClick {
 // --test <folder> <fps> <menu 0|1> [map] [x y z yaw]: walks by itself for 3 s, measures the FPS, saves the image and closes.
 // The VAL_* variables below change what the test does; docs/TESTING.md lists them.
 struct TestOptions {
+    static constexpr double kHearFrom = 4, kHearEvery = 1.5;  // seconds, of VAL_HEAR
     bool on = false;
     std::filesystem::path folder;  // where the results go
     float fps = 0;
     bool menu = false, shop = false;  // which window stays open
     bool visible = false;  // shows the window and lets the sound out; without it the test runs unseen and unheard
+    std::string language;  // VAL_LANGUAGE, English when unset
     bool fullscreen = false;
     std::array<float, 2> resolution{};  // 0 x 0: the one of the window
     float renderScale = 100, trueStretch = 0;
@@ -56,12 +58,17 @@ struct TestOptions {
     std::string crosshairCode;
     int tab = -1, subtab = 0;
     std::string collection;  // weapon to open in the Collection, or "Agent"
-    bool toggle = false;
+    std::wstring skinSearch;  // VAL_SKIN_SEARCH can include text outside the system code page
+    bool toggle = false, wheelTakes = false;
     bool refresh = false;  // reads again what is of an older version
     std::string updateFrom;  // where the new versions are, instead of GitHub: http://127.0.0.1:<port>
     bool update = false;  // presses the update button at 2 s
     double shotAt = 2.8;
+    double dieAt = 0;  // VAL_DIE: the player falls at this second, and stays there
+    std::vector<std::string> hear;  // where the steps come from, one after the other
+    std::string hrtf, speakers, volumes;
     bool noEffects = false, download = false;
+    int shootingError = 0;  // as the setting of the same name
     float bloom = -1;
     std::vector<std::pair<std::string, float>> sequence;  // VAL_THEN="inspect 1.5 reload 6"
     std::string strip;  // VAL_STRIP="equip 0.1 0.3 0.5"
@@ -70,6 +77,7 @@ struct TestOptions {
     std::wstring song;  // beatmap of the rhythm mode
     double songFrom = 0;
     bool songVideo = false;
+    int deathmatch = 0, deathmatchRank = -1;  // kills that win it; 0: none. Rank of the bots, from 0
     std::string drill;  // one made in the editor: the name of its file; with editor, opens it there
     std::string clipboard;  // what was copied before; the one of the computer is never touched
     bool setup = false;  // reads what is missing before the map, as outside the tests
@@ -77,9 +85,11 @@ struct TestOptions {
 };
 
 struct Options {
+    bool preview = false;  // --preview: interactive settings and the built-in training room, no game files
     std::wstring map;  // --map <file>: a map converted by the extractor, or a built-in one by name; without it, the main menu
     std::filesystem::path drill;  // one made in the editor, to play as soon as the map opens
     std::optional<DrillPlan> plan;  // validated Play selection, shared by loading and match startup
+    bool deathmatch = false;  // or this
     std::filesystem::path exe;
     std::string version;  // of this delivery: tools/dev.ps1 leaves it in version.txt, next to the application
     TestOptions test;

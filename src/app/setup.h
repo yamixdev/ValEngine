@@ -20,7 +20,7 @@ public:
         std::unique_ptr<GameReader> reader;
     };
 
-    explicit Setup(const std::filesystem::path& data);  // finds what is missing
+    Setup(const std::filesystem::path& data, bool ascentComes);  // finds what is missing. ascentComes: it is being read while one plays
     bool needed() const { return !jobs.empty(); }
     void step(double time);  // a few at a time
     void retry();

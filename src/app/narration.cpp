@@ -25,6 +25,7 @@ void App::narrate() {
         waitsToStart = false;
         return;
     }
+    if (deathmatch()) return narrateDeathmatch();
     if (drill && drill->wait() > 0) {
         waitsToStart = true;
         return;
@@ -42,7 +43,7 @@ void App::narrate() {
         narrator.say(sound, narration.wonBySpike(!s->ours(), drill->remaining()));
     // whoever the explosion kills is no news
     if (const Spike* s = spikeHere(); s && s->state() == Spike::Exploded) return narrator.say(sound, {});
-    narrator.say(sound, narration.step(dt, drill ? drill->remaining() : -1, drill ? drill->clock() : std::nullopt));
+    narrator.say(sound, narration.step(dt, drill ? drill->remaining() : -1, drill && !spikeHere() ? drill->clock() : std::nullopt));
 }
 
 // later: the ones the same bullet killed and that will be told after this one
@@ -53,10 +54,12 @@ void App::narrateKill(const Hit& hit, bool knifed, int later) {
     const Vec3 ear = player.pos + Vec3{0, 0, player.eye};
     if (hit.who >= 0 && size_t(hit.who) < bots.list.size()) {
         const Vec3 at = bots.list[size_t(hit.who)].j.pos, d = at - ear;
-        narrator.deathOf(sound, victim, std::sqrt(dot(d, d)), sideOf(at, ear));
+        narrator.deathOf(sound, victim, std::sqrt(dot(d, d)), directionOf(at, ear));
     }
     const int left = drill ? drill->remaining() : -1;
     // with their spike on the ground the round is won by defusing it, dead or alive
     const Spike* s = spikeHere();
-    narrator.say(sound, narration.kill({victim, hit.region == Head, knifed, (knifed ? knife : weapon).speaks(), life, left < 0 ? -1 : left + later, !s || s->ours()}));
+    const int streak = deathmatch() ? deathmatch()->number() - later : 0;
+    narrator.say(sound, narration.kill({victim, hit.region == Head, knifed, (knifed ? knife : weapon).speaks(), life, left < 0 ? -1 : left + later, streak, !s || s->ours()}));
+    if (streak == 6 || streak == 10) narrator.say(sound, {VoiceLine{true, {streak == 6 ? "spree" : "quick-kills"}, 3}});
 }

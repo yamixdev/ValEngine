@@ -31,7 +31,8 @@ namespace utf8 {
                 if ((b & 0xc0) != 0x80) break;
                 c = (c << 6) | (b & 63);
             }
-            if (k == n && c >= (n == 2 ? 0x80 : n == 3 ? 0x800 : 0x10000) && scalar(c)) {
+            const char32_t minimum = n == 2 ? 0x80u : n == 3 ? 0x800u : 0x10000u;
+            if (k == n && c >= minimum && scalar(c)) {
                 text.remove_prefix(n);
                 return c;
             }

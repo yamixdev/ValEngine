@@ -231,9 +231,9 @@ void WeaponEffects::read(FileReader& l, ID3D11Device* d, size_t materials, bool 
                     {
                         const std::string q = txt("AxisLockOption");
                         int k = 0;
-                        for (const char* n : {"EPAL_X", "EPAL_Y", "EPAL_Z", "EPAL_NEGATIVE_X", "EPAL_NEGATIVE_Y",
+                        for (const char* axisName : {"EPAL_X", "EPAL_Y", "EPAL_Z", "EPAL_NEGATIVE_X", "EPAL_NEGATIVE_Y",
                             "EPAL_NEGATIVE_Z"})
-                            if (k++; q == n) e.axisLock = k;
+                            if (k++; q == axisName) e.axisLock = k;
                     }
                     e.facesDirection = num("bFaceCameraDirectionRatherThanPosition", 0) > 0;
                     e.spinsOnAxis = num("bApplyParticleRotationAsSpin", 0) > 0;
@@ -522,13 +522,13 @@ void WeaponEffects::read(FileReader& l, ID3D11Device* d, size_t materials, bool 
     // Numbers that depend on the rolled color: those that end up different from one result to another.
     for (FxGlow& b : glows)
         if (b.cuts >= 0) {
-            std::vector<unsigned char> d(size_t(b.tam));
+            std::vector<unsigned char> differs(size_t(b.tam));
             bool found = false;
             for (const FxGlow& o : glows)
                 if (o.cuts >= 0 && o.action == b.action && o.mat == b.mat && o.where == b.where && o.tam == b.tam)
-                    for (size_t c = 0; c < d.size(); c++)
-                        if (std::abs(o.end[c] - b.end[c]) > 1e-5f) d[c] = 1, found = true;
-            if (found) b.tints = std::move(d);
+                    for (size_t c = 0; c < differs.size(); c++)
+                        if (std::abs(o.end[c] - b.end[c]) > 1e-5f) differs[c] = 1, found = true;
+            if (found) b.tints = std::move(differs);
         }
     swap_ = false;
     for (const FxGlow& b : glows)
@@ -931,7 +931,7 @@ void WeaponEffects::applyGlows(ID3D11DeviceContext* x, std::vector<Paint>& pin, 
         if (!ofTurn(b)) continue;
         if (f && (ofAction[target] || hot.contains(target))) continue;
         const std::vector<float>& nm = normal(target);
-        const auto [where, isNew] = sum.try_emplace(target, nm);
+        const auto [where, inserted] = sum.try_emplace(target, nm);
         std::vector<float>& v = where->second;
         const float q = tally ? b.action == names::kKillCount ? float(kills) : smoothCount : (e ? t : tShot) / b.step;
         if (f && q >= float(b.frames - 1)) {
@@ -948,16 +948,16 @@ void WeaponEffects::applyGlows(ID3D11DeviceContext* x, std::vector<Paint>& pin, 
         // in the same brightness proportion.
         if (b.cuts >= 0 && !fresh && color >= 0 && !b.tints.empty()) {
             const std::vector<float>& has = place(b).v;
-            for (size_t g = 0; g < size_t(b.tam); g += 4) {
+            for (size_t group = 0; group < size_t(b.tam); group += 4) {
                 float z1 = 0, n1 = 0;
-                const size_t until = std::min(g + 4, size_t(b.tam));
-                for (size_t c = g; c < until; c++)
+                const size_t until = std::min(group + 4, size_t(b.tam));
+                for (size_t c = group; c < until; c++)
                     if (b.tints[c]) {
                         z1 += std::abs(read(b.n, b.tam, b.frames, q, c, b.cuts));
                         n1 += std::abs(nm[c]);
                     }
                 const float k = n1 > 1e-5f ? z1 / n1 : 1.f;
-                for (size_t c = g; c < until; c++) {
+                for (size_t c = group; c < until; c++) {
                     const float z = read(b.n, b.tam, b.frames, q, c, b.cuts);
                     if (b.tints[c]) v[c] = has[c] * k;
                     else if (z != nm[c])
@@ -1000,15 +1000,15 @@ void WeaponEffects::applyGlows(ID3D11DeviceContext* x, std::vector<Paint>& pin, 
         if (!drawn)
             for (const auto& [m, a] : shows) {
                 std::vector<float>& v = sum.try_emplace(m, normal(m)).first->second;
-                std::vector<float> d(v.size());
+                std::vector<float> delta(v.size());
                 bool found = false;
                 for (size_t c = 0; c < v.size(); c++) {
-                    d[c] = a[c] - v[c];
-                    found |= d[c] != 0;
+                    delta[c] = a[c] - v[c];
+                    found |= delta[c] != 0;
                 }
                 if (const auto i = restarts.find(m); i != restarts.end())
                     for (size_t c = 0; c < v.size() && c < i->second.size(); c++)
-                        if (i->second[c]) d[c] = 0;
+                        if (i->second[c]) delta[c] = 0;
                 if (turned && std::ranges::any_of(glows, [&](const FxGlow& b) {
                         return b.sweeps && Target{b.mat, b.where} == m && !b.action.empty() && (b.action == left || b.action == action);
                     })) continue;
@@ -1016,17 +1016,17 @@ void WeaponEffects::applyGlows(ID3D11DeviceContext* x, std::vector<Paint>& pin, 
                 for (const FxGlow& b : glows)
                     if (Target{b.mat, b.where} == m && suits(b))
                         for (size_t c = 0; c < size_t(b.tam); c++)
-                            if (b.moves[c] == 2) d[c] = 0;
-                if (found) deviation[m] = std::move(d);
+                            if (b.moves[c] == 2) delta[c] = 0;
+                if (found) deviation[m] = std::move(delta);
             }
         tDeviation = 0;
         deviationDuration = fired ? .08f : .15f;
     } else tDeviation += dt;
     if (tDeviation < deviationDuration) {
         const float x1 = tDeviation / deviationDuration, k = 1 - x1 * x1 * (3 - 2 * x1);
-        for (const auto& [m, d] : deviation) {
+        for (const auto& [m, delta] : deviation) {
             std::vector<float>& v = sum.try_emplace(m, normal(m)).first->second;
-            for (size_t c = 0; c < v.size(); c++) v[c] += d[c] * k;
+            for (size_t c = 0; c < v.size(); c++) v[c] += delta[c] * k;
         }
     } else deviation.clear();
     for (const FxGlow& b : glows)

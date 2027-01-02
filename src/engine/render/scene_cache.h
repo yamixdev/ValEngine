@@ -6,7 +6,7 @@
 
 struct SceneChange {
     float up = 0, turn = 0;  // radians about the axis through the pivot
-    Vec3 pivot{}, axis{};
+    Vec3 pivot{}, axis{}, by{};
     bool gone = false, glows = false;
     Vec3 glow{};
 };
@@ -16,7 +16,7 @@ inline bool sceneSameVector(const Vec3& a, const Vec3& b) {
 }
 
 inline bool sceneSameGeometry(const SceneChange& a, const SceneChange& b) {
-    return a.up == b.up && a.turn == b.turn && a.gone == b.gone
+    return a.up == b.up && a.turn == b.turn && a.gone == b.gone && sceneSameVector(a.by, b.by)
         && (!b.turn || (sceneSameVector(a.pivot, b.pivot) && sceneSameVector(a.axis, b.axis)));
 }
 

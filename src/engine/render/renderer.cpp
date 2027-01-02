@@ -51,7 +51,9 @@ bool Renderer::init(HWND window) {
     d.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     d.SampleDesc.Count = 1;
     d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    d.BufferCount = 2;
+    // Without VSync, Windows drops the images it had no time to show instead of stopping the game, but only if there are enough of them: with
+    // 2, a window as big as the screen never went over the refresh rate in some PCs.
+    d.BufferCount = 8;
     d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     d.Flags = tearing_ ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
     if (failed(fab->CreateSwapChainForHwnd(dev_.Get(), window, &d, nullptr, nullptr, &sc_), "Create the window image"))

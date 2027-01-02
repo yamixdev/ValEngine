@@ -2,6 +2,7 @@
 // a file of its own.
 #include "app/app.h"
 #include "app/locale.h"
+#include "game/ui/language.h"
 #include <algorithm>
 #include <cctype>
 #include <iterator>
@@ -12,6 +13,7 @@ void App::say(MenuKit::Cue cue) {
 }
 
 void App::menuSounds() {
+    program.menuSound.mono(settings.mono());
     if (!program.menuSounds.empty()) program.menuSound.update({test.on ? test.volume : settings.volume, settings.effectsVolume, settings.uiVolume, settings.voiceVolume});
     if (!level.isMenu && ui.menuOpen != menuWasOpen) say(ui.menuOpen ? HudArt::PanelOpen : HudArt::PanelClose);
     const bool shops = ui.shopOpen && !ui.menuOpen;
@@ -26,19 +28,30 @@ void App::drawMenu() {
         int page;
         void (App::*draw)();
     };
-    static constexpr Entry kEntries[]{{"MATCH", MatchPage, &App::matchPage}, {"COLLECTION", CollectionPage, &App::collectionPage},
-        {"GENERAL", GeneralPage, &App::generalPage}, {"CONTROLS", ControlsPage, &App::controlsPage}, {"CROSSHAIR", CrosshairPage, &App::crosshairPage},
-        {"VIDEO", VideoPage, &App::videoPage}, {"AUDIO", AudioPage, &App::audioPage}};
+    static constexpr Entry kEntries[]{{trLater("MATCH"), MatchPage, &App::matchPage}, {trLater("COLLECTION"), CollectionPage, &App::collectionPage},
+        {trLater("GENERAL"), GeneralPage, &App::generalPage}, {trLater("CONTROLS"), ControlsPage, &App::controlsPage}, {trLater("CROSSHAIR"), CrosshairPage, &App::crosshairPage},
+        {trLater("VIDEO"), VideoPage, &App::videoPage}, {trLater("AUDIO"), AudioPage, &App::audioPage}, {trLater("MODS"), ModsPage, &App::modsPage}};
     const bool playing = level.isMenu && page == MatchPage;
     kit.begin("menu", 0);  // the room is behind it; over a match, some of the match is still seen
     showcase.coverWanted = kMenuCover;
     showcase.room.aside = showcase.room.panels = showcase.room.platform = 0;
     std::vector<const char*> names;
-    for (const Entry& e : kEntries) names.push_back(loc::tr(e.page == MatchPage && level.isMenu ? "PLAY" : e.name));
-    if (kit.tabs(names, page)) ui.captureAction = -1;
-    std::string where = "BACK";  // in the Collection, it says what is open
-    if (page == CollectionPage) where = shelf.agents ? "AGENT" : shelf.weapon.empty() ? "COLLECTION" : shelf.weapon == kKnife ? "MELEE" : shelf.weapon;
-    for (char& c : where) c = char(std::toupper(static_cast<unsigned char>(c)));
+    // The room used to preview the interface has no collection or game assets.
+    std::vector<int> pages;
+    int selected = 0;
+    for (const Entry& e : kEntries) {
+        if (options.preview && e.page == CollectionPage) continue;
+        if (page == e.page) selected = int(names.size());
+        pages.push_back(e.page);
+        names.push_back(e.page == MatchPage && level.isMenu ? tr("PLAY") : tr(e.name));
+    }
+    if (kit.tabs(names, selected)) {
+        page = pages[size_t(selected)];
+        ui.captureAction = -1;
+    }
+    std::string where = tr("BACK");  // in the Collection, it says what is open
+    if (page == CollectionPage) where = shelf.agents ? tr("AGENT") : shelf.weapon.empty() ? tr("COLLECTION") : shelf.weapon == kKnife ? tr("MELEE") : tr(shelf.weapon);
+    where = upperCase(where);
     const bool inside = page == CollectionPage && (!shelf.weapon.empty() || shelf.agents);
     if (!playing && kit.back(inside && !shelf.weapon.empty() && shelf.weapon != kKnife ? where.c_str() : loc::tr(where.c_str()))) {
         if (inside) {
@@ -89,13 +102,13 @@ void App::drawMenu() {
     kit.end();
 }
 
-void App::go(const std::wstring& map, const std::filesystem::path& toPlay, std::optional<DrillPlan> plan) {
+void App::go(const std::wstring& map, const std::filesystem::path& toPlay, std::optional<DrillPlan> plan, bool toDeathmatch) {
     if (editor) {
         editor->save();
         if (editor->failed) return tellOfDrills(loc::tr("Could not save it in the drills folder."));
     }
     if (map != L"Menu") say(HudArt::MapEntered);  // it goes on while the place opens
-    program.next = Program::Next{map, toPlay, std::move(plan)};
+    program.next = Program::Next{map, toPlay, std::move(plan), toDeathmatch};
     ui.quit = true;
 }
 
@@ -116,7 +129,7 @@ void App::matchSide() {
         for (char& c : title) c = char(std::toupper(static_cast<unsigned char>(c)));
     kit.sideTitle(editor ? loc::tr("EDITING") : loc::tr("PLAYING"), drill || editor || (!rhythm && !level.isSkinsRange) ? title : loc::tr(title));
     if (!editor && kit.side(loc::tr("RESTART"))) restartMatch();
-    if (kit.side(loc::tr("LEAVE MATCH"))) go(L"Menu");
+    if (!options.preview && kit.side(loc::tr("LEAVE MATCH"))) go(L"Menu");
     if (kit.side(loc::tr("QUIT GAME"))) kit.ask("quit");
     updateButton(true);
     kit.sideGap(18);
@@ -126,17 +139,18 @@ void App::matchSide() {
 void App::matchPage() {
     matchSide();
     if (!hasWeapons) return;
-    const char* own = rhythm ? "SONGS" : editor ? "DRILL" : takesDrills() ? "ATTACK" : level.isSkinsRange ? "BOTS" : nullptr;
+    const char* own = rhythm ? tr("SONGS") : editor ? tr("DRILL") : takesDrills() ? tr("ATTACK") : level.isSkinsRange ? tr("BOTS") : nullptr;
     std::vector<const char*> names;
     if (own) names.push_back(loc::tr(own));
     const bool hasOptions = takesDrills() && !editor;
-    if (hasOptions) names.insert(names.end(), {loc::tr("DEFENSE"), loc::tr("OPTIONS")});
-    names.push_back(loc::tr("SKIN TEST"));
+    if (hasOptions) names.insert(names.end(), {tr("DEFENSE"), tr("DEATHMATCH"), tr("OPTIONS")});
+    names.push_back(tr("SKIN TEST"));
     int& sub = subpage[MatchPage];
     sub = std::clamp(sub, 0, int(names.size()) - 1);
     kit.subtabs(names, sub);
     if (sub == int(names.size()) - 1) return skinTestRows();
-    if (sub == 2) {
+    if (sub == 2) return deathmatchPage();
+    if (sub == 3) {
         kit.beginList("options", MenuKit::kUnderSubtabs);
         kit.section(loc::tr("DRILLS"));
         drillRows();
@@ -153,21 +167,22 @@ void App::matchPage() {
 }
 
 void App::abilityRow() {
-    kit.onOff(loc::tr("Infinite Abilities"), settings.endlessAbilities,
-        loc::tr("Off, abilities are spent and recharge as they do in a match. On, they never run out."));
+    kit.onOff(tr("Infinite Abilities"), settings.endlessAbilities,
+        tr("Off, abilities are spent and recharge as they do in a match. On, they never run out."));
 }
 
 void App::rangeRows() {
-    kit.section(loc::tr("BOTS"));
-    std::vector<std::string> guns{loc::tr("Random")};
-    for (int g = 0; g < kBotGuns; g++) guns.push_back(gunName(BotGun(g)));
+    kit.section(tr("BOTS"));
+    std::vector<std::string> guns{tr("Random")};
+    for (int g = 0; g < kBotGuns; g++) guns.push_back(tr(gunName(BotGun(g))));
     int gun = int(settings.botsGun) + 1;
-    if (kit.dropdown(loc::tr("Weapon"), gun, guns)) {
+    if (kit.dropdown(tr("Weapon"), gun, guns)) {
         settings.botsGun = float(gun - 1);
         restartBots();
     }
-    kit.onOff(loc::tr("Armor"), settings.botsArmor);
-    kit.onOff(loc::tr("Show Hitboxes"), settings.botsHitboxes);
+    kit.onOff(tr("Armor"), settings.botsArmor);
+    kit.onOff(tr("Headshot Only"), settings.headshotOnly, tr("Only headshots deal damage to bots."));
+    kit.onOff(tr("Show Hitboxes"), settings.botsHitboxes);
     abilityRow();
 }
 

@@ -1,5 +1,6 @@
 // Weapons, skins and everything that is read from the game in the background.
 #include "app/app.h"
+#include "game/ui/language.h"
 #include "engine/core/data_versions.h"
 #include "engine/core/safe_file.h"
 #include <cstring>
@@ -89,7 +90,8 @@ void App::readSavedLoadout() {
 void App::use(const std::string& n, const std::string& color, bool take) {
     const Skin* k = color.empty() ? nullptr : findSkin(n, color);
     weaponNotice.clear();
-    request = {n, k ? color : "", k ? k->name : "", false, take};
+    request = {n, k ? color : "", false, take};
+    request.skinName = k ? k->displayName() : std::string{};
     std::vector<std::string> args;
     if (!isCurrent(weaponFile(n))) args = {"weapons", textOf(dataFolder), n};
     else if (k && (!isCurrent(skinFile(dataFolder, *k), "TRAt")
@@ -225,8 +227,8 @@ void App::startHands() {
 
 const char* App::agentName() const {
     for (const Agent& a : agents)
-        if (a.file == agentInUse) return a.name.c_str();
-    return "Jett";
+        if (a.file == agentInUse) return tr(a.name.c_str());
+    return tr("Jett");
 }
 
 void App::useHands(const std::string& agent) {
@@ -254,7 +256,7 @@ void App::pollHands() {
         }
         surfaceSounds.use(agentInUse);
     } catch (const std::exception& e) {
-        weaponNotice = std::string("Could not use these hands: ") + e.what();
+        weaponNotice = std::string(tr("Could not use these hands: ")) + e.what();
     }
 }
 
@@ -275,12 +277,13 @@ void App::pollAgents() {
         readingAgents = !agentsReader.check();
         pool.refresh();
     }
+    pool.wear(agentInUse);  // the body of the player is seen when it falls, with bots or without them
+    pool.apart = deathmatch() && test.agent.empty() ? agentInUse : "";
     if (!mode->hasBots(settings)) return;
     std::vector<int> used;
     for (const Bot& b : bots.list)
-        if (b.exists) used.push_back(b.agent);
+        if (b.exists || (bots.rules.everyone && b.agent >= 0)) used.push_back(b.agent);
     pool.step(used, bots.rules.living, test.on && elapsed() < 1);  // a test starts with every agent ready
-    pool.wear(agentInUse);
     bots.agents = pool.bodies();
     for (int i = 0; i < int(bots.agents.size()); i++)
         if (const AgentBody* a = pool.at(i)) {
@@ -304,7 +307,7 @@ void App::connectImpacts() {
     };
     weapon.onImpact = [this](const Bullet& b, const Touch& touch) {
         impacts.wall(b.from, b.dir, touch, weapon.name(), weapon.skinColor(), weapon.skinEffects());
-        if (hasSound) surfaceSounds.impact(sound, touch.kind, touch.surface, touch.dist, 0);
+        if (hasSound) surfaceSounds.impact(sound, touch.kind, touch.surface, touch.dist, {});
         if (test.on) bulletLog += describe(b, touch);
     };
 }
@@ -335,11 +338,44 @@ void App::startReaders() {
         readingBanners = readingSkull = bannerReader.init({"skull", textOf(dataFolder)});
 }
 
+// Existing installations already have the base .skins lists. Read optional text on demand,
+// prioritizing the open weapon, and pick up each new local file without restarting the game.
+void App::pollSkinText() {
+    if (!hasWeapons || !isTime(checkedSkinText, time, .25)) return;
+    if (skinTextReader.running()) {
+        const int result = skinTextReader.check();
+        const auto& log = skinTextReader.log();
+        constexpr std::string_view ready = "Skin text ready: ";
+        for (; skinTextLines < log.size(); ++skinTextLines) {
+            const auto& line = log[skinTextLines];
+            const auto at = line.find(ready);
+            if (at == line.npos) continue;
+            const auto name = line.substr(at + ready.size());
+            skins.erase(name);
+            if (shelf.weapon == name) previousFilter.clear();
+        }
+        if (result != 0) skins.clear();  // also pick up files if a log line was missed
+        return;
+    }
+    if (triedSkinText || extracting == 0) return;
+    const bool collection = ui.menuOpen && page == CollectionPage && !shelf.weapon.empty();
+    if (!collection && !inChinese()) return;
+    const auto& first = collection ? shelf.weapon : wantedWeapon;
+    if (!needsSkinText(dataFolder / (first + ".skins"))) return;
+    triedSkinText = true;  // missing language packs must not start a reader every frame
+    skinTextLines = 0;
+    skinTextReader.init({"skin-text", textOf(dataFolder), first});
+}
+
 void App::pollReaders() {
+    pollSkinText();
     if (extracting == 0 && isTime(extractionChecked, time)) {
         extracting = extractor.check();
         progress(extractor.log(), extraction);
-        if (extracting == 1) skins.clear();
+        if (extracting == 1) {
+            skins.clear();
+            triedSkinText = false;
+        }
     }
     if (request.reading && isTime(readChecked, time, .1)) {
         const int r = reader.check();
@@ -363,7 +399,7 @@ void App::pollReaders() {
         } else if (const Skin* k = r == 2 && request.readingSkin ? findSkin(request.weapon, request.color) : nullptr; k && isCurrent(weaponFile(request.weapon)) && isCurrent(skinFile(dataFolder, *k), "TRAt")) {
             refresher.tried(skinName(*k));
             use(request.weapon, std::string(request.color), request.take);
-            weaponNotice = "This skin could not be updated, and stays as it was.";
+            weaponNotice = tr("This skin could not be updated, and stays as it was.");
         } else if (r == 2) {
             weaponNotice = "The read failed. See the log below.";
             request = {};
@@ -428,6 +464,11 @@ void App::pollReaders() {
         if (r == 1) skins.erase(kKnife);
         if (r == 1 && isCurrent(weaponFile(kKnife))) requestKnife();
     }
+    if (static double mapsChecked = 0; isTime(mapsChecked, time, .2)) {
+        // an old map opens wrong, and they are few: they do not wait for the skins
+        if (refreshes()) mapReads.renew();
+        mapReads.step();
+    }
     pollRefresher();
 }
 
@@ -447,7 +488,7 @@ void App::pollRefresher() {
     }
     first.push_back("hands/" + agentInUse + ".hands");
     for (const auto& w : catalog()) addSkin(w.name);
-    refresher.step(first, request.reading || extracting == 0 || readingSpike || readingAbilities || !reading().empty());
+    refresher.step(first, request.reading || extracting == 0 || mapReads.isReading() || readingSpike || readingAbilities || !reading().empty());
 
     // A replacement may have the same names/sizes; discard its old picture index
     // before commands for this frame can reference it. A pending old revision is ignored.
@@ -468,6 +509,7 @@ void App::pollRefresher() {
         if (refresher.waitsFor(fileOf(n)) || refresher.waitsFor(skin)) return;
         if (!(refresher.fresh.erase(fileOf(n)) + refresher.fresh.erase(skin))) return;
         skins.erase(n);
+        triedSkinText = false;
         forgetWeaponFiles(n);
         if (n == kKnife || n == wantedWeapon) use(n, std::string(skinInUse[n]), false);
     };
@@ -494,7 +536,7 @@ void App::pollWeapons() {
     pollAgents();
     const int k = knife.receive(sound, knifeError);
     if (k == 1 && hand != 2) knife.store(sound);
-    if (k == 2) weaponNotice = "Could not use it: " + knifeError;
+    if (k == 2) weaponNotice = tr("Could not use it: ") + knifeError;
     changeHand();
     std::string e;
     const int r = weapon.receive(sound, e);
@@ -502,6 +544,6 @@ void App::pollWeapons() {
         measures.swaps++;
         listRebuilt = false;
     }
-    if (r == 2) weaponNotice = "Could not use it: " + e;
+    if (r == 2) weaponNotice = tr("Could not use it: ") + e;
     if (test.on && findWeapon(test.swapTo) && elapsed() > 1 && wantedWeapon != test.swapTo) use(test.swapTo, "");
 }

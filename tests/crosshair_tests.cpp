@@ -68,6 +68,18 @@ int main() {
     verifies("two slots", q.t[ActJump][0] == ' ' && q.t[ActJump][1] == kWheelDown);
     q.bind(ActCrouch, 1, ' ');
     verifies("repeated key leaves the other action", q.t[ActJump][0] == 0 && q.t[ActCrouch][1] == ' ');
+    Keys wheel;
+    verifies("the wheel changes the weapon, as the game comes", wheel.t[ActNextWeapon][0] == kWheelUp && wheel.t[ActPreviousWeapon][0] == kWheelDown);
+    const std::array<bool, 3> all{true, true, true}, noPrimary{false, true, true};
+    verifies("next weapon: primary, secondary, knife, and it stops", slotAfter(0, 1, false, all) == 1 && slotAfter(1, 1, false, all) == 2
+        && slotAfter(2, 1, false, all) == 2);
+    verifies("previous weapon: the other way", slotAfter(2, -1, false, all) == 1 && slotAfter(1, -1, false, all) == 0 && slotAfter(0, -1, false, all) == 0);
+    verifies("around the inventory", slotAfter(2, 1, true, all) == 0 && slotAfter(0, -1, true, all) == 2);
+    verifies("without a primary weapon, it is skipped", slotAfter(1, -1, false, noPrimary) == 1 && slotAfter(1, -1, true, noPrimary) == 2
+        && slotAfter(2, 1, true, noPrimary) == 1);
+    wheel.bind(ActJump, 1, kWheelDown);
+    wheel.bind(ActNextWeapon, 0, kWheelDown);
+    verifies("the wheel leaves the jump for the weapons", !wheel.t[ActJump][1] && wheel.t[ActNextWeapon][0] == kWheelDown);
     Toggle a;
     verifies("toggle", a.step(true, true) && a.step(true, true) && a.step(false, true) && !a.step(true, true)
         && !a.step(false, true));
@@ -82,6 +94,7 @@ int main() {
     x.sens = .314f;
     x.adsSens = 1.2f;
     x.toggleCrouch = 1;
+    q.bind(ActPreviousWeapon, 0, kWheelUp);
     x.keys = q;
     x.crosshairs.push_back(c);
     x.crosshairs[1].name = "Pro 1";
@@ -102,6 +115,19 @@ int main() {
     { std::ofstream legacy(file); legacy << "menu_fps=45\n"; }
     Settings oldSettings;
     verifies("old settings keep VSync off", loadSettings(oldSettings, file) && oldSettings.vsync == 0 && oldSettings.menuFps == 45);
+    const std::string text = settingsText(y);
+    verifies("what goes in the file is the same after reading it", text == settingsText(x));
+    y.botsRank = y.botsRank > 0 ? 0.f : 1.f;
+    verifies("the difficulty of the bots is part of it", settingsText(y) != text);
+    // a file from before the two actions
+    const auto old = [&](const char* lines) {
+        std::ofstream(file) << lines;
+        Settings s;
+        loadSettings(s, file);
+        return std::array{s.keys.t[ActNextWeapon][0], s.keys.t[ActPreviousWeapon][0], s.keys.t[ActJump][1]};
+    };
+    verifies("older settings: a free wheel changes the weapon", old("key.jump=32 0\n") == std::array{kWheelUp, kWheelDown, 0});
+    verifies("older settings: with the jump on the wheel, nothing changes", old("key.jump=32 257\n") == std::array{0, 0, kWheelDown});
     std::remove(file);
     std::printf("%d failure(s)\n", failures);
     return failures != 0;

@@ -21,6 +21,10 @@ void catalogTest() {
     int calls = 0;
     const auto yellow = [&](const char* n) { ++calls; return std::string_view(n).find("Yellow") != std::string_view::npos; };
     check(c.filtered("Yellow", yellow) == std::vector<size_t>{1}, "variant search matches family");
+    const auto& matches = c.matching("Yellow", "", Language::English, [](const Skin* skin) { return skin && skin->name.find("Yellow") != std::string::npos; });
+    check(matches.size() == 1 && matches[0].family == 1 && matches[0].skin->color == "by", "variant query previews the matching color");
+    const auto& equipped = c.matching("Blue", "by", Language::English, [](const Skin* skin) { return skin && skin->name.starts_with("Blue"); });
+    check(equipped.size() == 1 && equipped[0].skin->color == "by", "matching equipped variant is preferred");
     const int first = calls;
     check(c.filtered("Yellow", yellow) == std::vector<size_t>{1} && calls == first, "unchanged search performs no skin checks");
     check(&c.families() == &f && &c.selected("r2") == &f[2], "selected hidden family remains available");

@@ -154,6 +154,14 @@ sealed partial class Weapon {
                 if (Stats.Package(v?.GenericValue) is {} where)
                     effects[Brief((k.GenericValue is FSoftObjectPath fs ? fs.AssetPathName.Text : k.GenericValue?.ToString()
                         ?? "").Split('.')[0])] = where;
+        // A skin can inherit from the one of another weapon (the Araxys Sheriff, from the Vandal) and keep its effects in the list.
+        // Only the one this weapon turns on while in the hand counts; the other's stayed in the air where its barrel would be.
+        var equipped = Brief(Stats.Package(Stats.Value(category, "EquippedEffect")) ?? "");
+        foreach (var k in effects.Keys.Where(k => k.Contains("WhileEquip", StringComparison.OrdinalIgnoreCase) && !k.Contains("3P")
+            && !k.Equals(equipped, StringComparison.OrdinalIgnoreCase)).ToArray()) {
+            effects.Remove(k);
+            Log.Step("Effect of another weapon", k);
+        }
         var weapon = Open(mesh);
         var common = weapon;
         var standardOpen = weapon;
