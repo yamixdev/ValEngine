@@ -15,9 +15,7 @@ void App::prepareLoadingPicture() {
     loadingTitle = "VALENGINE";
     loadingSubtitle.clear();
     if (!level.isMenu) {
-        loadingTitle = mapTitle(level.name);
-        if (level.isSkinsRange) loadingTitle = loc::tr("SKINS RANGE");
-        if (level.name == L"Rhythm") loadingTitle = loc::tr("RHYTHM");
+        loadingTitle = upperCase(levelTitle());
         if (options.plan) loadingSubtitle = options.plan->fullTitle();
         else if (!options.drill.empty()) {
             DrillPlan plan;

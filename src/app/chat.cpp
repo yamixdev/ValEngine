@@ -29,20 +29,22 @@ namespace {
 
 void App::startChat() {
     chat.keepIn(test.on ? test.folder / L"chat.txt" : dataFolder / L"chat.log");
-    chat.say(Channel::System, "ValEngine " + options.version + loc::tr(" on ") + (inEnglish() ? mapName(level.name) : levelTitle()), time);
+    chat.say(Channel::System, "ValEngine " + options.version + loc::tr(" on ") + levelTitle(), time);
 }
 
 void App::chatDrill() {
     static constexpr const char* kAmmo[]{"endless magazine", "endless ammo, with reloading", "ammo as in a match"};
-    const std::string rank = loc::tr(kRanks[size_t(settings.botsRank)].name);
-    const std::string botDifficulty = loc::russian() ? "сложность ботов: " + rank + ", " : rank + " bots, ";
-    chat.say(Channel::Match, drillTitle + ", " + botDifficulty + loc::tr(kAmmo[std::clamp(int(settings.drillAmmo), 0, 2)]), time);
+    chat.say(Channel::Match, drillTitle + ", " + loc::botDifficulty(kRanks[size_t(settings.botsRank)].name)
+        + loc::tr(kAmmo[std::clamp(int(settings.drillAmmo), 0, 2)]), time);
 }
 
 // The numbers since the round, or the match, began.
 std::string App::chatNumbers(double seconds) const {
     const Scoreboard &s = scoreboard, &b = chatFrom.board;
     const int kills = s.kills - b.kills, hits = s.hits - b.hits;
+    if (!inRussian())
+        return line("%d %s, %d%% accuracy, %d%% HS, ", kills, kills == 1 ? tr("kill") : tr("kills"),
+            percent(hits, s.shots - b.shots), percent(s.head - b.head, hits)) + minutes(seconds);
     return loc::count(kills, "kill", "kills", "убийство", "убийства", "убийств") + line(loc::tr(", %d%% accuracy, %d%% HS, "), percent(hits, s.shots - b.shots), percent(s.head - b.head, hits))
         + minutes(seconds);
 }
@@ -94,7 +96,7 @@ void App::chatReaders() {
         } else if (!reading && j.line) {
             const bool good = r.result() == 1;
             chat.change(j.line, good ? Channel::System : Channel::Error, good ? loc::tr("Ready: ") + (what == std::string_view("skin") ? j.name : loc::tr(j.name)) + loc::tr(", in ") + minutes(time - j.since)
-                : loc::tr("Could not read ") + (what == std::string_view("skin") ? j.name : loc::tr(j.name)) + ": " + (r.failure().empty() ? loc::tr("it stopped") : r.failure()), time, false);
+                : loc::tr("Could not read ") + (what == std::string_view("skin") ? j.name : loc::tr(j.name)) + ": " + (r.failure().empty() ? loc::tr("it stopped") : loc::diagnostic(r.failure())), time, false);
             if (!good && &r == &reader) chatSkinFailed = time;
             j = {};
         }
@@ -111,7 +113,23 @@ void App::chatReaders() {
     follow("sky", readingSky, skyReader, "the sky");
     follow("spike", readingSpike, spikeReader, "the spike");
     follow("abilities", readingAbilities, abilitiesReader, "the abilities");
-    follow("skin", request.reading, reader, request.skinName.empty() ? (loc::russian() ? request.weapon : "the " + request.weapon) : request.skinName + " (" + request.weapon + ")");
+    follow("skin", request.reading, reader, request.skinName.empty() ? (inRussian() ? "" : tr("the ")) + tr(request.weapon)
+        : request.skinName + " (" + tr(request.weapon) + ")");
+
+    // Keep the original map title for identity, even when the language changes mid-read.
+    ChatJob& added = chatJobs["map"];
+    const std::string adding = mapReads.now().empty() ? "" : mapTitle(mapReads.now());
+    if (added.line && added.name != adding) {
+        std::string why;
+        for (const auto& [map, title] : gameMaps())
+            if (title == added.name) why = mapReads.failure(map);
+        chat.change(added.line, why.empty() ? Channel::System : Channel::Error,
+            why.empty() ? tr("Ready: ") + tr(added.name) + tr(", in ") + minutes(time - added.since)
+                        : tr("Could not read ") + tr(added.name) + ": " + loc::diagnostic(why), time, false);
+        added = {};
+    }
+    if (!adding.empty() && !added.line)
+        added = {chat.say(Channel::System, tr("Reading ") + tr(adding) + tr(" from your VALORANT"), time, true), time, adding};
 
     // what an update changed
     ChatJob& again = chatJobs["refresh"];
@@ -177,7 +195,7 @@ void App::chatRounds() {
         const std::string news = drill->news().text;
         if (std::exchange(chatFrom.news, news) != news && !news.empty()) {
             const auto score = drill->score();
-            if (deathmatch()) chat.say(Channel::Match, drillTitle + ": " + tr(news) + ", " + chatNumbers(matchTime - chatFrom.at), time);
+            if (deathmatch()) chat.say(Channel::Match, std::string(tr("Deathmatch")) + ": " + tr(news) + ", " + chatNumbers(matchTime - chatFrom.at), time);
             else chat.say(Channel::Match, std::string(drill->news().good ? tr("Round won") : tr("Round lost")) + (score ? line(" %d-%d", score->first, score->second) : "") + ": " + chatNumbers(matchTime - chatFrom.at), time);
         }
     }

@@ -1,4 +1,5 @@
 #include "app/game_hud/key_icon.h"
+#include "app/locale.h"
 #include "game/settings/keys.h"
 #include "game/ui/language.h"
 #include <algorithm>
@@ -36,7 +37,7 @@ namespace {
         case VK_XBUTTON1: return "M4";
         case VK_XBUTTON2: return "M5";
         }
-        return upperCase(tr(keyName(key)));
+        return upperCase(loc::keyLabel(keyName(key)));
     }
 }
 

@@ -29,13 +29,13 @@ namespace {
 
     // Inner or outer lines.
     void lineRows(MenuKit& kit, const char* which, CrosshairLines& l, int longest, int farthest) {
-        const std::string side = tr(which);
         // Use the source field as the widget ID even if two translations happen to match.
-        const auto name = [&](const char* key) { return side + tr(key) + "###" + key; };
-        const auto lines = side + tr(" Lines");
+        const auto name = [&](const char* key) { return loc::crosshairLine(which, key) + "###" + key; };
+        const auto lines = loc::crosshairLine(which, " Lines");
+        const auto show = inRussian() ? tr(std::string("Show ") + which + " Lines") : tr("Show ") + lines;
         kit.section(upperCase(lines).c_str());
         ImGui::PushID(which);
-        kit.onOff((tr("Show ") + lines).c_str(), l.shows);
+        kit.onOff(show.c_str(), l.shows);
         if (l.shows) {
             real(kit, name(" Line Opacity").c_str(), l.opacity, 1);
             whole(kit, name(" Line Length").c_str(), l.length, 0, longest);
@@ -174,7 +174,7 @@ void App::crosshairProfiles() {
     kit.sideTitle(loc::tr("CROSSHAIR PROFILE"), title);
     if (kit.side(loc::tr("DUPLICATE"), MenuKit::Look::Plain, fits)) {
         Crosshair copy = now;
-        copy.name += loc::russian() ? " (копия)" : " (Copy)";
+        copy.name += tr(" (Copy)");
         return add(std::move(copy));
     }
     if (kit.side(loc::tr("COPY PROFILE CODE"))) {
@@ -184,7 +184,7 @@ void App::crosshairProfiles() {
     if (kit.side(loc::tr("IMPORT PROFILE CODE"))) {
         const char* copied = ImGui::GetClipboardText();
         Crosshair fresh;
-        fresh.name = loc::russian() ? "Импортированный профиль" : "Imported Profile";
+        fresh.name = tr("Imported Profile");
         if (!fits) crosshairNotice = "You have reached the maximum number of profiles.";
         else if (!copied || !*copied) crosshairNotice = "Copy a profile code first: it is taken from the clipboard.";
         else if (parseCode(copied, fresh, crosshairNotice)) {
@@ -195,11 +195,12 @@ void App::crosshairProfiles() {
     if (kit.side(loc::tr("RESET PROFILE"))) kit.ask("reset crosshair");
     if (settings.crosshairs.size() > 1 && kit.side(loc::tr("DELETE PROFILE"))) kit.ask("delete crosshair");
     if (!crosshairNotice.empty()) kit.sideText(loc::diagnostic(crosshairNotice));
-    if (kit.confirm("reset crosshair", loc::tr("RESET PROFILE"), (loc::russian() ? "«" + now.name + "» будет сброшен к стандартному прицелу." : "\"" + now.name + "\" goes back to the default crosshair."), loc::tr("RESET"))) {
+    const char* quote = inRussian() ? "«" : inChinese() ? "“" : "\"";
+    if (kit.confirm("reset crosshair", loc::tr("RESET PROFILE"), quote + now.name + tr("\" goes back to the default crosshair."), loc::tr("RESET"))) {
         now = Crosshair{};
         now.name = title;
     }
-    if (kit.confirm("delete crosshair", loc::tr("DELETE PROFILE"), (loc::russian() ? "Удалить «" + now.name + "»?" : "Delete \"" + now.name + "\"?"), loc::tr("DELETE"))) {
+    if (kit.confirm("delete crosshair", loc::tr("DELETE PROFILE"), tr("Delete \"") + now.name + (inRussian() ? "»?" : inChinese() ? "”？" : "\"?"), loc::tr("DELETE"))) {
         settings.crosshairs.erase(settings.crosshairs.begin() + ptrdiff_t(settings.currentCrosshair));
         settings.currentCrosshair = std::min(settings.currentCrosshair, float(settings.crosshairs.size() - 1));
     }

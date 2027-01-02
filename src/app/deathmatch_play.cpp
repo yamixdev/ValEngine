@@ -1,6 +1,7 @@
 // The deathmatch in the hands of whoever plays: going in and out of it, what each kill and each pack gives, what the announcer says, and
 // its pages in the menu. Its rules are in game/deathmatch/deathmatch.h.
 #include "app/app.h"
+#include "app/locale.h"
 #include "game/modes/ranks.h"
 #include "game/ui/language.h"
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <utility>
 
 void App::playDeathmatch() {
+    subpage[MatchPage] = 2;  // also show the correct page if loading fails from Play
     if (!deathmatchView.isReady()) {
         deathmatchError.clear();
         deathmatchView.init(renderer, dataFolder / L"Deathmatch.dm", deathmatchError);
@@ -16,6 +18,7 @@ void App::playDeathmatch() {
     auto starts = deathmatchView.starts(textOf(level.name));
     if (starts.empty()) {
         if (deathmatchError.empty()) deathmatchError = trLater("this map has none");
+        ui.menuOpen = true;
         return tellOfDrills(tr("The deathmatch of this map could not be read from your VALORANT."));
     }
     drillFile.clear();
@@ -23,7 +26,7 @@ void App::playDeathmatch() {
     bots.pilot = nullptr;
     drill = std::make_unique<Deathmatch>(std::move(starts), level.world(), ways.valid() ? ways.get() : nullptr, int(settings.deathmatchGoal));
     changeMatch(nullptr);
-    chat.say(ChatLog::Channel::Match, drillTitle + ", " + tr(kRanks[size_t(settings.botsRank)].name) + tr(" bots, ") + std::to_string(deathmatch()->goal()) + tr(" kills to win"), time);
+    chat.say(ChatLog::Channel::Match, drillTitle + ", " + loc::botDifficulty(kRanks[size_t(settings.botsRank)].name) + loc::goalText(deathmatch()->goal()), time);
     ui.menuOpen = ui.shopOpen = false;
 }
 
@@ -145,12 +148,13 @@ void App::hudDeathmatch() {
 void App::boardDeathmatch() {
     const Deathmatch& d = *deathmatch();
     const auto text = [](int n) { return std::to_string(n); };
+    const auto goal = loc::goalText(d.goal());
     std::vector<GameHud::Board> rows;
     for (const int who : d.standings()) {
         const GameHud::Fighter f = fighterOf(who);
         const Deathmatch::Fighter& s = d.fighter(who);
         const Bot* b = who > 0 && size_t(who) <= bots.list.size() ? &bots.list[size_t(who - 1)] : nullptr;
-        rows.push_back({f.face, f.name, text(d.goal()) + tr(" kills to win"), who ? b && b->alive : alive,
+        rows.push_back({f.face, f.name, goal, who ? b && b->alive : alive,
             {{tr("KILLS"), 144, {text(s.kills)}}, {"KDA", 144, {text(s.kills), text(s.deaths), "0"}},
                 {tr("LOADOUT"), 180, {}, who == 0 ? gunName(gunInHand()) : b ? gunName(b->gun) : ""}, {tr("PING"), 66, {"0"}}}, who == 0});
     }

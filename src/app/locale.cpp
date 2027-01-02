@@ -47,11 +47,26 @@ std::string count(int n, const char* singular, const char* plural,
                           : last >= 2 && last <= 4 ? fewRu : manyRu;
     if (!russian() && !inEnglish()) {
         // Upstream tables often include the space with a counting suffix.
-        const std::string suffix = std::string(" ") + unit;
-        if (const char* translated = translationFor(suffix)) return std::to_string(n) + translated;
-        unit = ::tr(unit);
+        const char* preferred = inChinese() ? singular : unit;
+        for (const char* key : {preferred, singular}) {
+            if (const char* suffix = translationFor(std::string(" ") + key)) return std::to_string(n) + suffix;
+            if (const char* translated = translationFor(key)) return std::to_string(n) + " " + translated;
+            if (key == singular) break;
+        }
     }
     return std::to_string(n) + " " + unit;
+}
+std::string crosshairLine(const char* side, const char* property) {
+    if (const char* full = translationFor(std::string(side) + property)) return full;
+    return std::string(::tr(side)) + ::tr(property);
+}
+std::string goalText(int kills) {
+    if (russian()) return count(kills, "kill", "kills", "убийство", "убийства", "убийств") + " до победы";
+    return std::to_string(kills) + ::tr(" kills to win");
+}
+std::string botDifficulty(const char* rank) {
+    if (russian()) return std::string("сложность ботов: ") + ::tr(rank) + ", ";
+    return std::string(::tr(rank)) + ::tr(" bots, ");
 }
 std::wstring wide(std::string_view utf8) {
     if (utf8.empty() || utf8.size() > size_t((std::numeric_limits<int>::max)())) return {};

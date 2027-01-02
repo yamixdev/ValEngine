@@ -546,7 +546,6 @@ private:
     int abilityHand = 0;  // what was in the hand when the ability took its place
     bool hasWeapons = false;
     char filter[192]{};
-    std::string previousFilter;
     std::ofstream traceFile;
 
     // The skin on display in the Collection. It is another copy of the weapon: the one in the hand goes on as it is.

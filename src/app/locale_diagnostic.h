@@ -7,12 +7,12 @@ namespace loc {
 // known structured diagnostics keep filenames, identifiers, numeric codes, etc. intact.
 inline std::string diagnostic(std::string_view english) {
     if (std::string exact = tr(english); exact != english) return exact;
-    if (!russian()) return std::string(english);
 
     // The localizers for outer notices may wrap another application diagnostic.
     for (const std::string_view prefix : {std::string_view("Could not use these hands: "), std::string_view("Could not use it: ")})
         if (english.starts_with(prefix))
             return tr(prefix) + diagnostic(english.substr(prefix.size()));
+    if (!russian()) return std::string(english);
 
     constexpr std::string_view section = "Section ", twice = " appears twice", nearPrefix = "Incomplete code near \"";
     if (english.starts_with(section) && english.ends_with(twice) && english.size() >= section.size() + twice.size())

@@ -65,7 +65,6 @@ void App::collectionSlot(const std::string& name, ImVec2 at, ImVec2 size) {
     if (kit.zone(name.c_str(), at, size, nullptr, HudArt::GunHover, HudArt::GunSelect)) {
         shelf = {name, skinInUse[name], false, ""};
         filter[0] = 0;
-        previousFilter.clear();
     }
     collectionCard(at, size, name == kKnife ? loc::tr("MELEE") : upperCase(tr(name)));
     const float grown = kit.warm(1, 1.06f) - .04f * kit.held(), w = (size.x - 64) * grown, h = (size.y - 58) * grown;
@@ -199,18 +198,19 @@ void App::deleteAllSkins() {
     skinInUse.clear();
     born.clear();
     saveLoadout();
-    weaponNotice = loc::russian() ? "Удалено: " + loc::count(gone, "skin", "skins", "скин", "скина", "скинов") + (failed ? ". Не удалось удалить: " + std::to_string(failed) : "") + "." : std::to_string(gone) + " skins deleted." + (failed ? " " + std::to_string(failed) + " could not be deleted." : "");
+    weaponNotice = loc::russian() ? "Удалено: " + loc::count(gone, "skin", "skins", "скин", "скина", "скинов") + (failed ? ". Не удалось удалить: " + std::to_string(failed) : "") + "." : std::to_string(gone) + tr(" skins deleted.") + (failed ? " " + std::to_string(failed) + tr(" could not be deleted.") : "");
     extracting = -1;
     extraction = {};
 }
 
 void App::deleteAllMaps() {
     if (ChatJob& added = chatJobs["map"]; added.line) {
-        chat.change(added.line, ChatLog::Channel::System, tr("Stopped reading ") + added.name, time, false);
+        chat.change(added.line, ChatLog::Channel::System, tr("Stopped reading ") + tr(added.name), time, false);
         added = {};
     }
     const auto [gone, failed] = mapReads.deleteAll(level.name);
-    weaponNotice = std::to_string(gone) + tr(" maps deleted.") + (mapReads.deletesLater() ? tr(" The one you are in goes when you leave it.") : "")
+    weaponNotice = (inRussian() ? "Удалено: " + loc::count(gone, "map", "maps", "карта", "карты", "карт") + "." : std::to_string(gone) + tr(" maps deleted."))
+        + (mapReads.deletesLater() ? tr(" The one you are in goes when you leave it.") : "")
         + (failed ? " " + std::to_string(failed) + tr(" could not be deleted.") : "");
 }
 
@@ -229,24 +229,14 @@ void App::collectionSkins() {
     const bool filtering = filter[0] != 0;
     kit.typing(filter, sizeof filter, tr("Search"), {kListX, 191}, {kListWide - (filtering ? 104 : 0), 50}, 12, true);
     if (filtering && kit.button("×##clear-filter", {kListX + kListWide - 46, 191}, {46, 50})) filter[0] = 0;
-    const bool changed = previousFilter != filter;
-    if (changed) {
-        previousFilter = filter;
-        ImGui::SetNextWindowScroll({0, 0});
-    }
+    if (catalog.queryChanged(filter)) ImGui::SetNextWindowScroll({0, 0});
     std::optional<SkinQuery> wanted;
     const auto& visible = catalog.matching(filter, inUse, settings.language, [&](const Skin* skin) {
         if (!wanted) wanted.emplace(filter);
         return wanted->matches(skin);
-    });
+    }, &shelf.color);
     if (*filter) kit.middle(HudArt::Medium, 12, {kListX + kListWide - 75, 216}, std::to_string(visible.size()), MenuKit::cream(.8f));
     kit.beginArea("skins", {kListX, kListY}, {kListWide, kListEnd - kListY});
-    if (changed && !visible.empty()) {
-        const auto& current = catalog.selected(shelf.color);
-        const auto match = std::find_if(visible.begin(), visible.end(), [&](const SkinCatalog::Match& m) { return &families[m.family] == &current; });
-        const auto& chosen = match == visible.end() ? visible.front() : *match;
-        shelf.color = colorOf(chosen.skin);
-    }
     const size_t n = visible.size();
     // Only visit rows that can intersect the viewport; the search result stays cached.
     const float top = kit.areaTop();

@@ -66,6 +66,10 @@ int main() {
         check(tr("Unknown label") == "Unknown label"sv, "missing translations fall back to English");
         check(inEnglish() == ((language == Language::English || language == Language::System)), locale.code);
         if (inEnglish()) continue;
+        for (const char* key : {"SELECT MAP", "EXPLORE MAP", "TRAINING DRILLS", "START TRAINING", "START DRILL",
+                                "LEAVE MATCH", "DEATHMATCH", "PLAY DEATHMATCH", "Master Volume", "Effects Volume",
+                                "UI Volume", "Voice Volume", "Speaker Configuration", "Simulate Surround Sound (HRTF)"})
+            check(translationFor(key) != nullptr, key);
         std::set<std::string_view> seen;
         const auto suffix = [](std::string_view s) { return s.substr(std::min(s.size(), s.find("##"))); };
         for (const auto& [key, label] : locale.labels) {

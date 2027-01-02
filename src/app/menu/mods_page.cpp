@@ -1,5 +1,6 @@
 // The page of the mods: the ones installed, with their options and what they say; a new one; and how they are made, which is docs/MODS.md.
 #include "app/app.h"
+#include "app/locale.h"
 #include "app/file_picker.h"
 #include "app/hud_style.h"
 #include "app/mods.h"
@@ -192,7 +193,7 @@ void App::modsInstalled() {
             if (kit.dropdown(o.name.c_str(), which, o.choices)) v = float(which);
         } else {
             const bool waits = ui.captureAction == kActionCount && m.keyOf == o.id;
-            std::string now = waits ? tr("Press a key...") : v > 0 ? tr(keyName(int(v))) : tr("No key");
+            std::string now = waits ? tr("Press a key...") : v > 0 ? loc::keyLabel(keyName(int(v))) : tr("No key");
             for (int a = 0; a < kActionCount && v > 0 && !waits; a++)
                 if (settings.keys.t[size_t(a)][0] == int(v) || settings.keys.t[size_t(a)][1] == int(v)) now += tr(" (also ") + std::string(tr(kActionInfos[size_t(a)].name)) + ")";
             const int chosen = kit.actions(o.name, now, {tr("CHANGE"), tr("CLEAR")}, (waits ? 1u : 0u) | (v > 0 ? 0u : 2u));

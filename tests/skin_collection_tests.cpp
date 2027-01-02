@@ -25,6 +25,13 @@ void catalogTest() {
     check(matches.size() == 1 && matches[0].family == 1 && matches[0].skin->color == "by", "variant query previews the matching color");
     const auto& equipped = c.matching("Blue", "by", Language::English, [](const Skin* skin) { return skin && skin->name.starts_with("Blue"); });
     check(equipped.size() == 1 && equipped[0].skin->color == "by", "matching equipped variant is preferred");
+    std::string selection = "by";
+    const auto blue = [](const Skin* s) { return s && s->name.starts_with("Blue"); };
+    c.matching("Blu", "b", Language::English, blue, &selection);
+    check(selection == "by", "refining the query keeps a matching manually selected variant");
+    c.matching("", "b", Language::English, [](const Skin*) { return true; }, &selection);
+    check(selection == "by", "clearing search does not revert to the equipped variant");
+    c.matching("Blue", "b", Language::English, blue, &selection);
     const int first = calls;
     check(c.filtered("Yellow", yellow) == std::vector<size_t>{1} && calls == first, "unchanged search performs no skin checks");
     check(&c.families() == &f && &c.selected("r2") == &f[2], "selected hidden family remains available");
@@ -34,6 +41,17 @@ void catalogTest() {
     auto& replacement = all.try_emplace("weapon", std::vector<Skin>{{"Blue", "B", ""}, {"Red", "R", ""},
         {"Blue (Variant Yellow)", "BY", ""}, {"Standard", "S", ""}, {"Red (Variant Two)", "R2", ""}}).first->second;
     check(replacement.selected("BY").looks[1]->color == "BY" && replacement.selected("by").looks[0] == nullptr, "same-size revision does not retain pointers or colors");
+    check(replacement.queryChanged("Blue"), "a replacement catalog must reapply an unchanged query");
+    replacement.matching("Blue", "B", Language::English, blue, &selection);
+    check(selection == "B" && !replacement.queryChanged("Blue"), "details follow the visible match after reload");
+    int repeated = 0;
+    replacement.matching("Blue", "B", Language::English, [&](const Skin* s) { ++repeated; return blue(s); }, &selection);
+    check(!repeated, "stable production search performs no skin checks");
+    selection.clear();
+    replacement.matching("стандарт,Blue", "B", Language::Russian, [&](const Skin* s) { return !s || blue(s); }, &selection);
+    check(selection.empty(), "standard is visible in the Russian search");
+    replacement.matching("стандарт,Blue", "B", Language::English, blue, &selection);
+    check(selection == "B", "language change hides the localized standard match and updates details");
     check(replacement.filtered("Yellow", yellow) == std::vector<size_t>{1} && calls > first, "same-size replacement refilters");
     // Synthetic large catalog: stable query traverses only visible rows, not thousands of families.
     std::vector<Skin> synthetic;

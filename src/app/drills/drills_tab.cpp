@@ -136,7 +136,7 @@ const DrillPlan* App::importDrill() {
             }
         if (savePlan(importedDrill, newDrillFile(drillsFolder()))) {
             drillLists.clear();
-            tellOfDrills((loc::russian() ? "«" : "\"") + importedDrill.fullTitle() + loc::tr("\" imported, in ") + place + ", " + (importedDrill.defense ? loc::tr("DEFENSE.") : loc::tr("ATTACK."))
+            tellOfDrills((inRussian() ? "«" : inChinese() ? "“" : "\"") + importedDrill.fullTitle() + loc::tr("\" imported, in ") + place + ", " + (importedDrill.defense ? loc::tr("DEFENSE.") : loc::tr("ATTACK."))
                 + (std::filesystem::exists(dataFolder / (importedDrill.map + ".map"), e) ? "" : loc::tr(" It shows up when you have that map.")));
             return &importedDrill;
         }
@@ -239,8 +239,8 @@ void App::planRows() {
         // the one that was moved pushes the other
         const auto [least, most] = plan.bots();
         const std::string hint = loc::russian() ? "Количество позиций с ботами в раунде. Сейчас: " + std::to_string(least) + "–" + std::to_string(most) + " из " + std::to_string(plan.spots.size()) + ", не более " + std::to_string(DrillPlan::kMostBots) + "."
-            : "Of the places marked, how many have a bot in a round. Now it is " + std::to_string(least) + " to " + std::to_string(most) + " bots, of "
-            + std::to_string(plan.spots.size()) + " places, and never more than " + std::to_string(DrillPlan::kMostBots) + ".";
+            : tr("Of the places marked, how many have a bot in a round. Now it is ") + std::to_string(least) + tr(" to ") + std::to_string(most) + tr(" bots, of ")
+            + std::to_string(plan.spots.size()) + tr(" places, and never more than ") + std::to_string(DrillPlan::kMostBots) + ".";
         if (kit.slider(loc::tr("Places With a Bot Each Round: At Least"), plan.few, 5, 100, hint.c_str(), nullptr, "%")) plan.many = std::max(plan.few, plan.many);
         changed |= kit.settled();
         if (kit.slider(loc::tr("Places With a Bot Each Round: At Most"), plan.many, 5, 100, nullptr, nullptr, "%")) plan.few = std::min(plan.few, plan.many);

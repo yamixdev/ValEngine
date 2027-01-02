@@ -118,7 +118,7 @@ void App::hudGame() {
         const std::string name = k < 2 ? loadout[k] : kKnife;
         const auto& keys = settings.keys.t[size_t(ActPrimary) + k];
         const Skin* skin = skinInUse[name].empty() ? nullptr : findSkin(name, skinInUse[name]);
-        items[k] = {name, k < 2 ? upperCase(tr(name)) : tr("MELEE"), skin ? upperCase(skin->displayName()) : "", tr(keyName(keys[0] ? keys[0] : keys[1]))};
+        items[k] = {name, k < 2 ? upperCase(tr(name)) : tr("MELEE"), skin ? upperCase(skin->displayName()) : "", loc::keyLabel(keyName(keys[0] ? keys[0] : keys[1]))};
     }
     gameHud.drawInventory(items, hand);
     hudUse();
@@ -212,7 +212,7 @@ void App::hudBoard() {
     if (deathmatch()) return boardDeathmatch();
     const auto percent = [](int part, int all) { return std::to_string(all ? 100 * part / all : 0) + "%"; };
     const auto text = [](int n) { return std::to_string(n); };
-    GameHud::Board board{agentInUse, nameOf(agentInUse), level.name.empty() ? "" : "[ " + (inEnglish() ? mapName(level.name) : levelTitle()) + " ]", alive, {}};
+    GameHud::Board board{agentInUse, nameOf(agentInUse), level.name.empty() ? "" : "[ " + levelTitle() + " ]", alive, {}};
     const Scoreboard& s = scoreboard;
     if (rhythm) {
         const RhythmStage::Standing r = rhythm->standing();

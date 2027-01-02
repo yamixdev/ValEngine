@@ -34,8 +34,9 @@ namespace {
     }
 
     std::string drillCount(const SavedDrill& d) {
-        return d.defense ? loc::count(int(d.spots), "path", "paths", "маршрут", "маршрута", "маршрутов")
-                         : loc::count(int(d.spots), "position", "positions", "позиция", "позиции", "позиций");
+        if (d.defense) return loc::count(int(d.spots), "path", "paths", "маршрут", "маршрута", "маршрутов");
+        if (inEnglish()) return std::to_string(d.spots) + (d.spots == 1 ? " position" : " positions");
+        return loc::count(int(d.spots), "place", "places", "позиция", "позиции", "позиций");
     }
 
     std::string siteLabel(const std::string& site) {
@@ -46,9 +47,9 @@ namespace {
 // The files of the game call most of the maps by another name.
 std::string App::levelTitle() const {
     if (level.isSkinsRange) return tr("Skins range");
-    if (rhythm) return tr("Rhythm");
+    if (level.name == L"Rhythm") return tr("Rhythm");
     if (level.isMenu) return tr("PLAY");
-    return tr(mapTitle(level.name));
+    return inEnglish() ? mapName(level.name) : tr(mapTitle(level.name));
 }
 
 std::string mapTitle(const std::wstring& map) {

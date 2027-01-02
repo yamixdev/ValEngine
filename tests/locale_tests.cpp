@@ -25,8 +25,18 @@ int main() {
     CHECK(loc::tr("QUIT GAME") == "ВЫЙТИ ИЗ ИГРЫ"sv);
     CHECK(loc::keyLabel("Down") == "Стрелка вниз" && loc::keyLabel("Left") == "Стрелка влево");
     CHECK(loc::keyLabel("Mouse Wheel Up") == "Колесо вверх");
+    CHECK(loc::keyLabel("Right") == "Стрелка вправо" && loc::tr("Right") == "Правая"sv);
+    CHECK(loc::tr("SMGs") == "ПП"sv && loc::tr("Shotguns") == "Дробовики"sv);
+    CHECK(loc::tr("Sniper Rifles") == "Снайперские винтовки"sv && loc::tr("Rifles") == "Винтовки"sv);
+    CHECK(loc::tr("Machine Guns") == "Пулемёты"sv && loc::tr("Melee") == "Ближний бой"sv);
+    CHECK(loc::tr("Agent") == "Агент"sv && loc::tr("Skins") == "Скины"sv);
+    CHECK(loc::crosshairLine("Inner", " Line Length") == "Длина внутренних линий");
+    CHECK(loc::crosshairLine("Outer", " Lines") == "Внешние линии");
+    CHECK(loc::goalText(21) == "21 убийство до победы" && loc::goalText(22) == "22 убийства до победы");
+    CHECK(loc::goalText(11) == "11 убийств до победы" && loc::botDifficulty("Gold") == "сложность ботов: Золото, ");
     CHECK(loc::tr(siteTitle("A")) == "ТОЧКА A");
     CHECK(loc::diagnostic("The game file reader was not found.") == "Модуль чтения игровых файлов не найден.");
+    CHECK(loc::diagnostic("Could not use it: The game file reader was not found.") == "Не удалось использовать: Модуль чтения игровых файлов не найден.");
     CHECK(loc::tr("GETTING THE GAME READY") != "GETTING THE GAME READY"sv);
     CHECK(loc::tr(nullptr) == nullptr);
     CHECK(loc::diagnostic("missing animation Проверь меня").ends_with("Проверь меня"));
@@ -41,6 +51,12 @@ int main() {
     loc::apply(P::English, true);
     CHECK(loc::keyLabel("Down") == "Down" && loc::tr(siteTitle("B")) == "B SITE");
     CHECK(positions(1) == "1 position" && positions(23) == "23 positions");
+    CHECK(loc::goalText(40) == "40 kills to win" && loc::crosshairLine("Outer", " Line Length") == "Outer Line Length");
+    loc::apply(P::Spanish, false);
+    CHECK(loc::diagnostic("Could not use it: fixture.xyz") == "No se pudo usar: fixture.xyz");
+    CHECK(loc::count(2, "place", "places", "", "", "") == "2 lugares");
+    CHECK(loc::tr(" (Copy)") != " (Copy)"sv);
+    loc::apply(P::English, false);
 
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() / (L"ValEngine_Язык_" + std::to_wstring(std::chrono::steady_clock::now().time_since_epoch().count()));
@@ -68,6 +84,8 @@ int main() {
     CHECK(upstream.effectsVolume == .25f && upstream.voiceVolume == .4f && upstream.uiVolume == .3f && upstream.hrtf == 1);
     CHECK(loc::readPreference(file) == P::Chinese);
     loc::apply(P::Chinese, true);
+    CHECK(loc::count(2, "path", "paths", "", "", "") == "2 条路线");
+    CHECK(loc::count(3, "STEP", "STEPS", "", "", "") == "3 个路径点");
     CHECK(loc::tr("GENERAL") == ::tr("GENERAL") && std::string_view(::tr("GENERAL")) == "常规");
     loc::apply(P::Russian, false);
     CHECK(loc::tr("Language") == ::tr("Language") && std::string_view(::tr("Language")) == "Язык");

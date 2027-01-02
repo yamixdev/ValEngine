@@ -272,9 +272,13 @@ SkinQuery::SkinQuery(std::string_view input) {
 bool SkinQuery::matches(const Skin* skin) const {
     if (alternatives_.empty()) return true;
     const std::string_view terms = skin ? std::string_view(skin->terms) : "standard\n标准\n默认\n原皮\nbiaozhun\nbz";
+    // The standard tile has no Skin record. Also match its current UI label.
+    std::string label;
+    if (!skin) label = upperCase(compact(tr("Standard")));
     return std::any_of(alternatives_.begin(), alternatives_.end(), [&](const auto& group) {
         return std::all_of(group.begin(), group.end(), [&](const Term& term) {
-            return (terms.find(term.text) != terms.npos) != term.exclude;
+            const bool found = terms.find(term.text) != terms.npos || (!skin && label.find(upperCase(term.text)) != label.npos);
+            return found != term.exclude;
         });
     });
 }

@@ -594,7 +594,7 @@ void RhythmEditor::songRows(MenuKit& kit, ImVec2 at, ImVec2 size) {
     if (cut == 1) map_.endAt(time_);
     if (cut == 2) map_.start = map_.end = 0;
     std::string part = loc::tr("From ") + clockText(map_.start) + loc::tr(" to ") + clockText(end()) + ".";
-    if (const size_t outside = map_.orbs.size() - map_.played().orbs.size()) part += loc::russian() ? " Вне отрезка: " + loc::count(int(outside), "orb", "orbs", "сфера", "сферы", "сфер") + ". Сохранены, но не участвуют в игре." : " " + std::to_string(outside) + (outside == 1 ? " orb is" : " orbs are") + " outside: kept, but not played.";
+    if (const size_t outside = map_.orbs.size() - map_.played().orbs.size()) part += loc::russian() ? " Вне отрезка: " + loc::count(int(outside), "orb", "orbs", "сфера", "сферы", "сфер") + ". Сохранены, но не участвуют в игре." : " " + std::to_string(outside) + (outside == 1 ? tr(" orb is") : tr(" orbs are")) + tr(" outside: kept, but not played.");
     kit.note(part);
     kit.endList();
 }

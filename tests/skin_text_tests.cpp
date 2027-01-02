@@ -20,6 +20,15 @@ int main() {
             ++errors;
         }
     };
+    for (const auto language : {Language::English, Language::Russian, Language::Spanish, Language::Portuguese, Language::French, Language::Chinese}) {
+        setLanguage(language);
+        const std::string label = tr("Standard");
+        check(SkinQuery(label).matches(nullptr) && SkinQuery(upperCase(label)).matches(nullptr), label.c_str());
+        check(!SkinQuery("-" + label).matches(nullptr), "exclude localized standard");
+        check(SkinQuery("standard").matches(nullptr) && SkinQuery("bz").matches(nullptr), "standard aliases");
+    }
+    setLanguage(Language::Russian);
+    check(SkinQuery("стандарт").matches(nullptr), "lowercase Cyrillic");
     setLanguage(Language::Chinese);
     const auto original = loadSkins(base);
     check(needsSkinText(base) && original.size() == 3 && original[1].title() == "Moon Light", "missing translations");

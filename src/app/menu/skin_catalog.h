@@ -56,24 +56,37 @@ public:
         return filtered_;
     }
     struct Match { size_t family; const Skin* skin; };
+    bool queryChanged(std::string_view input) const { return !matchedOnce_ || input != matchQuery_; }
     template<class Predicate>
-    const std::vector<Match>& matching(std::string_view input, std::string_view equipped, Language language, Predicate passes) {
+    const std::vector<Match>& matching(std::string_view input, std::string_view equipped, Language language, Predicate passes,
+                                       std::string* selection = nullptr) {
         const auto& all = families();
-        if (!matchedOnce_ || input != matchQuery_ || equipped != matchEquipped_ || language != matchLanguage_) {
+        const bool changed = queryChanged(input) || language != matchLanguage_;
+        if (changed || equipped != matchEquipped_) {
             matchedOnce_ = true;
             matchQuery_ = input;
             matchEquipped_ = equipped;
             matchLanguage_ = language;
             matches_.clear();
+            bool selectedMatches = false;
             for (size_t i = 0; i < all.size(); ++i) {
                 bool found = false;
                 const Skin* preview = nullptr;
                 for (const Skin* s : all[i].looks) {
                     if (!passes(s)) continue;
+                    if (selection && (s ? s->color == *selection : selection->empty())) selectedMatches = true;
                     if (!found || (s && s->color == equipped)) preview = s;
                     found = true;
                 }
                 if (found) matches_.push_back({i, preview});
+            }
+            // A reloaded catalog has no previous query, even when the input widget
+            // still contains the same text. Keep a matching variant chosen by hand.
+            if (changed && selection && !selectedMatches && !matches_.empty()) {
+                const Family& current = selected(*selection);
+                const auto it = std::find_if(matches_.begin(), matches_.end(), [&](const Match& m) { return &all[m.family] == &current; });
+                const Skin* look = (it == matches_.end() ? matches_.front() : *it).skin;
+                *selection = look ? look->color : "";
             }
         }
         return matches_;

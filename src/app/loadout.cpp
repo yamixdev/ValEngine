@@ -256,7 +256,7 @@ void App::pollHands() {
         }
         surfaceSounds.use(agentInUse);
     } catch (const std::exception& e) {
-        weaponNotice = std::string(tr("Could not use these hands: ")) + e.what();
+        weaponNotice = std::string(trLater("Could not use these hands: ")) + e.what();
     }
 }
 
@@ -352,7 +352,6 @@ void App::pollSkinText() {
             if (at == line.npos) continue;
             const auto name = line.substr(at + ready.size());
             skins.erase(name);
-            if (shelf.weapon == name) previousFilter.clear();
         }
         if (result != 0) skins.clear();  // also pick up files if a log line was missed
         return;
@@ -536,7 +535,7 @@ void App::pollWeapons() {
     pollAgents();
     const int k = knife.receive(sound, knifeError);
     if (k == 1 && hand != 2) knife.store(sound);
-    if (k == 2) weaponNotice = tr("Could not use it: ") + knifeError;
+    if (k == 2) weaponNotice = trLater("Could not use it: ") + knifeError;
     changeHand();
     std::string e;
     const int r = weapon.receive(sound, e);
@@ -544,6 +543,6 @@ void App::pollWeapons() {
         measures.swaps++;
         listRebuilt = false;
     }
-    if (r == 2) weaponNotice = tr("Could not use it: ") + e;
+    if (r == 2) weaponNotice = trLater("Could not use it: ") + e;
     if (test.on && findWeapon(test.swapTo) && elapsed() > 1 && wantedWeapon != test.swapTo) use(test.swapTo, "");
 }

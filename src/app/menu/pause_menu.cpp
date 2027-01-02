@@ -4,7 +4,6 @@
 #include "app/locale.h"
 #include "game/ui/language.h"
 #include <algorithm>
-#include <cctype>
 #include <iterator>
 
 void App::say(MenuKit::Cue cue) {
@@ -124,10 +123,8 @@ void App::restartMatch() {
 
 // The column on the left: what is being played and the ways out of it.
 void App::matchSide() {
-    std::string title = drill || editor ? drillTitle : rhythm ? "Rhythm" : level.isSkinsRange ? "Skins range" : textOf(level.name);
-    if (!drill && !editor)
-        for (char& c : title) c = char(std::toupper(static_cast<unsigned char>(c)));
-    kit.sideTitle(editor ? loc::tr("EDITING") : loc::tr("PLAYING"), drill || editor || (!rhythm && !level.isSkinsRange) ? title : loc::tr(title));
+    const std::string title = deathmatch() ? tr("Deathmatch") : drill || editor ? drillTitle : upperCase(levelTitle());
+    kit.sideTitle(editor ? tr("EDITING") : tr("PLAYING"), title);
     if (!editor && kit.side(loc::tr("RESTART"))) restartMatch();
     if (!options.preview && kit.side(loc::tr("LEAVE MATCH"))) go(L"Menu");
     if (kit.side(loc::tr("QUIT GAME"))) kit.ask("quit");
